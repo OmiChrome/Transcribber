@@ -1,0 +1,81 @@
+/* Design tokens of both windows, the only place these values are written (APP.md, "Werte an einer
+   Stelle"). Each value and its reason is in DESIGN.md. */
+:root {
+  color-scheme: dark;
+
+  /* Glass: the window backdrop is DWM acrylic or blur; the tint keeps text readable over white. */
+  --tint: rgba(18, 18, 22, 0.74);
+  --sheen-strong: rgba(255, 255, 255, 0.06);
+  --sheen-soft: rgba(255, 255, 255, 0.02);
+  --sheen-none: rgba(255, 255, 255, 0);
+  --rim-light: rgba(255, 255, 255, 0.2);
+  --rim-dark: rgba(0, 0, 0, 0.35);
+
+  /* Layers on the one glass sheet (no second blur) */
+  --layer: rgba(255, 255, 255, 0.04);
+  --layer-hover: rgba(255, 255, 255, 0.07);
+  --layer-press: rgba(255, 255, 255, 0.02);
+  --layer-rim: rgba(255, 255, 255, 0.06);
+  --row-hover: rgba(255, 255, 255, 0.025);
+  --row-press: rgba(255, 255, 255, 0.01);
+  --hairline: rgba(255, 255, 255, 0.1);
+  --control: rgba(255, 255, 255, 0.06);
+  --control-hover: rgba(255, 255, 255, 0.1);
+  --control-press: rgba(255, 255, 255, 0.03);
+  --control-edge: rgba(255, 255, 255, 0.58);
+  --keycap-top: rgba(255, 255, 255, 0.14);
+  --keycap-bottom: rgba(255, 255, 255, 0.06);
+  --keycap-edge: rgba(255, 255, 255, 0.2);
+  --keycap-edge-low: rgba(255, 255, 255, 0.08);
+  --keycap-highlight: rgba(255, 255, 255, 0.28);
+  --keycap-base: rgba(0, 0, 0, 0.35);
+  --scrollbar: rgba(255, 255, 255, 0.25);
+  --menu-surface: #1d1d21;
+  /* The select arrow is an SVG, so its colour (--text-2) is written into it here. */
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23e2e2e8' stroke-width='1.3'/%3E%3C/svg%3E");
+
+  /* Text and signal colours */
+  --text: #f3f3f5;
+  --text-2: #e2e2e8;
+  --accent: #ff6a3d;
+  --accent-hover: #ff7d55;
+  --on-accent: #1a1210;
+  --ok: #96e6bd;
+  --error: #ffd0c8;
+  --close: #c42b1c;
+  --close-press: #a52618;
+  --focus: #ffffff;
+
+  /* Shape */
+  --radius-window: 8px;
+  --radius-group: 12px;
+  --radius-control: 8px;
+  --radius-switch: 12px;
+  --radius-bar: 2px;
+
+  /* Space, on a 4 px base; the 2 px half step only separates a label from its hint */
+  --space-half: 2px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+
+  /* Time */
+  --fast: 120ms;
+  --normal: 160ms;
+  --wave: 900ms;
+  --wave-step: 90ms;
+  --ease-out: cubic-bezier(0.3, 0.7, 0.4, 1);
+
+  /* Type */
+  --font-text: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}

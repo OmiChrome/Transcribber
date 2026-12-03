@@ -1,0 +1,112 @@
+/* The dictation pill: the whole window is glass (DWM blur, which stays on while the window is not
+   active; the overlay never is). Tokens: tokens.css. */
+:root { font-family: var(--font-text); }
+
+html { height: 100%; background: transparent; }
+
+body {
+  position: relative;
+  margin: 0;
+  height: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+  color: var(--text);
+  background: var(--tint);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Light on the glass, as on the settings sheet: sheen and upper rim. */
+body::before,
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+body::before { background: linear-gradient(170deg, var(--sheen-strong), var(--sheen-none) 55%); }
+body::after {
+  border-radius: var(--radius-window);
+  box-shadow: inset 0 1px 0 var(--rim-light), inset 0 -1px 0 var(--rim-dark);
+}
+
+main {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 0 var(--space-4);
+}
+
+/* The bar spacing belongs to the five-bar mark, not to the layout grid. */
+.meter { flex: none; display: flex; align-items: center; gap: 3px; height: 24px; }
+.meter i {
+  width: 3px;
+  height: 24px;
+  border-radius: var(--radius-bar);
+  background: var(--accent);
+  transform: scaleY(0.14);
+}
+
+.line {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  display: flex;
+  overflow: hidden;
+  white-space: pre;
+  font-size: 14px;
+}
+/* Newest words stay visible: a line that is too long is anchored right and fades out on the left. */
+.line.overflow {
+  justify-content: flex-end;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 44px);
+  mask-image: linear-gradient(90deg, transparent 0, #000 44px);
+}
+/* Recognised text is set slightly heavier than the words still being recognised. */
+#committed { font-weight: 500; }
+#interim { color: var(--text-2); }
+
+.state { flex: none; font-size: 12px; color: var(--text-2); white-space: nowrap; }
+
+/* A dictation starts: the content rises into the pill. */
+body.enter .meter, body.enter .line, body.enter .state { animation: enter var(--normal) var(--ease-out); }
+
+/* Finishing: a short wave while the last sentence is transcribed, 5 runs, under 5 s in total. */
+body[data-phase="finishing"] .meter i { animation: wave var(--wave) ease-in-out 5; }
+body[data-phase="finishing"] .meter i:nth-child(2) { animation-delay: var(--wave-step); }
+body[data-phase="finishing"] .meter i:nth-child(3) { animation-delay: calc(var(--wave-step) * 2); }
+body[data-phase="finishing"] .meter i:nth-child(4) { animation-delay: calc(var(--wave-step) * 3); }
+body[data-phase="finishing"] .meter i:nth-child(5) { animation-delay: calc(var(--wave-step) * 4); }
+body[data-phase="done"] .meter i { background: var(--ok); }
+
+/* Errors get a taller window (set by the app) and wrap over up to four lines. */
+body[data-phase="error"] main { align-items: flex-start; padding-top: var(--space-4); }
+body[data-phase="error"] .meter i { background: var(--error); }
+body[data-phase="error"] .line {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  white-space: normal;
+  line-height: 1.35;
+  color: var(--error);
+}
+
+/* Errors are also read out by screen readers through this otherwise invisible element. */
+.announce {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@keyframes enter {
+  from { opacity: 0; transform: translateY(6px); }
+}
+
+@keyframes wave {
+  0%, 100% { transform: scaleY(0.14); }
+  50% { transform: scaleY(0.55); }
+}

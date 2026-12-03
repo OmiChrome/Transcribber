@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <title>Transcribber Overlay</title>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="overlay.css">
+</head>
+<body data-phase="idle">
+  <main>
+    <div class="meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+    <p class="line" id="line"><span id="committed"></span><span id="interim"></span></p>
+    <span class="state" id="state" role="status"></span>
+    <p class="announce" id="announce" role="alert"></p>
+  </main>
+  <script src="overlay.js"></script>
+</body>
+</html>
