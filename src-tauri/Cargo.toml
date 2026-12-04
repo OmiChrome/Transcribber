@@ -3,6 +3,8 @@ name = "transcribber"
 version = "0.1.0"
 edition = "2021"
 description = "Tray dictation for Windows: Claude Code or Codex transcription typed into the focused window"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/maystudios/Transcribber"
 publish = false
 
 [build-dependencies]

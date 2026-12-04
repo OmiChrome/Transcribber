@@ -124,14 +124,19 @@ There is no npm step for the app itself. The interface is plain HTML, CSS and Ja
 
 ### Making a release
 
-Raise `version` in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, then build the installer and its checksum file. The agent prompt above checks the checksum.
+Raise `version` in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, commit, and push a tag with the same version:
 
 ```powershell
-npx @tauri-apps/cli@2 build
-cd src-tauri\target\release\bundle\nsis
-$setup = Get-Item *_x64-setup.exe
-"$((Get-FileHash $setup).Hash.ToLower())  $($setup.Name)" | Set-Content SHA256SUMS.txt
-gh release create v<version> $setup.Name SHA256SUMS.txt --title "Transcribber <version>" --notes "<what changed>"
+git tag v<version>
+git push origin v<version>
+```
+
+The [release workflow](.github/workflows/release.yml) then builds the installer on GitHub, writes `SHA256SUMS.txt` (the agent prompt above checks it) and creates a draft release with both files. Check the draft, write what changed and publish it. Started by hand (Actions, Release, Run workflow), the workflow only builds and keeps the files as a workflow artifact.
+
+Once the repository is public, the workflow also attests where the installer was built. Anyone can check that with:
+
+```powershell
+gh attestation verify Transcribber_<version>_x64-setup.exe --repo maystudios/Transcribber
 ```
 
 ## Project documents
@@ -156,3 +161,11 @@ gh release create v<version> $setup.Name SHA256SUMS.txt --title "Transcribber <v
 | `src-tauri/src/auth.rs` | reads the CLI sign-in tokens |
 | `src-tauri/src/settings.rs` | loads, checks and saves the settings |
 | `src-tauri/windows/hooks.nsh` | installer hook that removes the autostart entry on uninstall |
+
+## Contributing
+
+Bug reports and ideas are welcome as issues. Before you send a pull request, read [CONTRIBUTING.md](CONTRIBUTING.md). Security problems go through the Security tab instead; see [SECURITY.md](SECURITY.md).
+
+## License
+
+Transcribber is licensed under either of the [Apache License 2.0](LICENSE-APACHE) or the [MIT license](LICENSE-MIT), at your option.

@@ -1,0 +1,84 @@
+name: Release
+
+# A tag v<version> builds the installer and creates a draft release with it and SHA256SUMS.txt.
+# Running the workflow by hand only builds, and keeps the files as a workflow artifact.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    permissions:
+      contents: write # create the draft release and upload its files
+      id-token: write # sign the build provenance
+      attestations: write # store the attestation
+      artifact-metadata: write # record the attested file
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check that the tag matches the app version
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        run: |
+          $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          if ("v$version" -ne $env:GITHUB_REF_NAME) {
+            throw "Tag $env:GITHUB_REF_NAME does not match version $version in src-tauri/tauri.conf.json"
+          }
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src-tauri
+
+      - name: Build the installer
+        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # action-v1.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          releaseName: ${{ github.ref_type == 'tag' && format('Transcribber {0}', github.ref_name) || '' }}
+          releaseBody: >-
+            To install, download the setup exe below and run it. SHA256SUMS.txt holds its
+            checksum. The README explains sign-in and use.
+          releaseDraft: true
+
+      - name: Write SHA256SUMS.txt
+        id: sums
+        shell: pwsh
+        run: |
+          $setup = Get-Item src-tauri/target/release/bundle/nsis/*_x64-setup.exe
+          $line = "$((Get-FileHash $setup).Hash.ToLower())  $($setup.Name)"
+          [IO.File]::WriteAllText("$($setup.DirectoryName)/SHA256SUMS.txt", "$line`n")
+          Get-Content "$($setup.DirectoryName)/SHA256SUMS.txt"
+          "setup=$($setup.FullName)" >> $env:GITHUB_OUTPUT
+          "sums=$($setup.DirectoryName)/SHA256SUMS.txt" >> $env:GITHUB_OUTPUT
+
+      - name: Attest build provenance
+        # Attestations need a public repository on GitHub's free plans.
+        if: ${{ !github.event.repository.private }}
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ steps.sums.outputs.setup }}
+
+      - name: Add SHA256SUMS.txt to the draft release
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload $env:GITHUB_REF_NAME "${{ steps.sums.outputs.sums }}" --repo $env:GITHUB_REPOSITORY --clobber
+
+      - name: Keep the files as a workflow artifact
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer
+          path: |
+            ${{ steps.sums.outputs.setup }}
+            ${{ steps.sums.outputs.sums }}
+          retention-days: 7

@@ -1,0 +1,16 @@
+name: Idea or feature request
+description: Suggest a change or something new.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you want to do?
+      description: Describe the situation and what gets in your way today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could Transcribber help?
+      description: Your idea of how it should work. Screenshots or sketches are welcome.

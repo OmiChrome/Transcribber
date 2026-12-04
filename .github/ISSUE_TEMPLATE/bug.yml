@@ -1,0 +1,61 @@
+name: Bug report
+description: Something does not work the way the README describes it.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Never paste the contents of `.credentials.json`, `auth.json` or any other sign-in file, and remove tokens from screenshots.
+        Security problems do not belong here; see [SECURITY.md](https://github.com/maystudios/Transcribber/blob/main/SECURITY.md).
+  - type: input
+    id: version
+    attributes:
+      label: Transcribber version
+      description: The version in the installer's file name, or in Settings, Apps, Installed apps.
+      placeholder: 0.1.0
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      description: Run `winver` to see it.
+      placeholder: Windows 11 24H2
+    validations:
+      required: true
+  - type: dropdown
+    id: route
+    attributes:
+      label: Route
+      options:
+        - Claude
+        - Codex
+        - Both
+        - Not related to a route
+    validations:
+      required: true
+  - type: input
+    id: hotkey
+    attributes:
+      label: Hotkey
+      placeholder: Ctrl+Shift+Space
+  - type: input
+    id: target
+    attributes:
+      label: Window you dictated into
+      placeholder: Windows Terminal, Chrome, VS Code
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what happened instead. Copy the text of the error bar if there was one.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1.
+        2.
+        3.
