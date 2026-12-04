@@ -2,6 +2,10 @@
 
 Transcribber is a small Windows tray app for dictation. You press a hotkey, talk, and press it again. What you said is typed into the window you started in, whether that is a terminal, a browser, an editor or a chat box. It types the text like a keyboard would, so your clipboard stays untouched and your window keeps the focus.
 
+<p align="center">
+  <img src="docs/screenshots/dictation-bar.png" width="640" alt="The dictation bar at the bottom of the screen while Claude listens: recognised words in bold, words still being recognised in grey">
+</p>
+
 Transcribber has no speech recognition of its own. It sends your voice to one of two services you are probably signed in to already:
 
 | Route | How the text arrives | Sign-in it borrows |
@@ -20,6 +24,10 @@ You need Windows 11 (64-bit), a microphone, and Claude Code or the Codex CLI ins
 3. Transcribber starts in the tray, the icons next to the clock. If you don't see it there, click the small "^" arrow. The settings window opens by itself at each start until you have changed a setting once.
 
 In the settings window you pick the route, the microphone and the hotkey. The default hotkey is Ctrl+Shift+Space (on a German keyboard: Strg+Umschalt+Leertaste).
+
+<p align="center">
+  <img src="docs/screenshots/settings.png" width="420" alt="The settings window: hotkey, route (Claude Code or Codex) with sign-in status, microphone, language and three switches">
+</p>
 
 To update, run the installer of the newer release. Your settings and autostart stay as they are.
 
