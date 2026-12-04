@@ -23,12 +23,7 @@
         "transparent": true,
         "shadow": true,
         "center": true,
-        "theme": "Dark",
-        "windowEffects": {
-          "effects": [
-            "acrylic"
-          ]
-        }
+        "theme": "Dark"
       },
       {
         "label": "overlay",
@@ -40,17 +35,12 @@
         "visible": false,
         "decorations": false,
         "transparent": true,
-        "shadow": true,
+        "shadow": false,
         "alwaysOnTop": true,
         "skipTaskbar": true,
         "resizable": false,
         "focus": false,
-        "theme": "Dark",
-        "windowEffects": {
-          "effects": [
-            "blur"
-          ]
-        }
+        "theme": "Dark"
       }
     ],
     "security": {

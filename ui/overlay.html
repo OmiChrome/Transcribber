@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="de">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <title>Transcribber Overlay</title>
@@ -8,11 +8,12 @@
 </head>
 <body data-phase="idle">
   <main>
-    <div class="meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-    <p class="line" id="line"><span id="committed"></span><span id="interim"></span></p>
+    <div class="lens" aria-hidden="true"><div class="meter"><i></i><i></i><i></i><i></i><i></i></div></div>
+    <p class="line" id="line"><span class="ellipsis" id="ellipsis" aria-hidden="true">… </span><span id="committed"></span><span id="interim"></span><span class="untyped" id="untyped"></span></p>
     <span class="state" id="state" role="status"></span>
     <p class="announce" id="announce" role="alert"></p>
   </main>
+  <script src="i18n.js"></script>
   <script src="overlay.js"></script>
 </body>
 </html>

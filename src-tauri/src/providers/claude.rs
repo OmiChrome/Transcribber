@@ -12,6 +12,7 @@ use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 
 use super::{AudioRx, Event, EventTx};
 use crate::auth;
+use crate::i18n::{text, text_with};
 
 const ENDPOINT: &str = "wss://api.anthropic.com/api/ws/speech_to_text/voice_stream";
 const USER_AGENT: &str = "claude-cli/2.1.336 (external, cli)";
@@ -31,6 +32,7 @@ const FINALIZE_IDLE: Duration = Duration::from_millis(1_500);
 enum ServerMessage {
     Text(String),
     Endpoint,
+    /// The server's own description of the error; empty when it sent none.
     Error(String),
     Other,
 }
@@ -48,11 +50,9 @@ fn parse(raw: &str) -> ServerMessage {
         Some("TranscriptError") => ServerMessage::Error(
             field("description")
                 .or_else(|| field("error_code"))
-                .unwrap_or_else(|| "unbekannter Transkriptionsfehler".to_owned()),
+                .unwrap_or_default(),
         ),
-        Some("error") => {
-            ServerMessage::Error(field("message").unwrap_or_else(|| "Serverfehler".to_owned()))
-        }
+        Some("error") => ServerMessage::Error(field("message").unwrap_or_default()),
         _ => ServerMessage::Other,
     }
 }
@@ -77,14 +77,25 @@ fn connect_error(err: WsError) -> String {
                 StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN
             ) =>
         {
-            "Claude lehnt die Anmeldung ab. Claude Code einmal öffnen und ggf. /login ausführen."
-                .to_owned()
+            text("auth.claude.rejected")
         }
-        WsError::Http(response) => format!(
-            "Claude-Sprachdienst antwortet mit HTTP {}",
-            response.status().as_u16()
+        WsError::Http(response) => text_with(
+            "claude.httpError",
+            &[("status", &response.status().as_u16().to_string())],
         ),
-        other => format!("Claude-Sprachdienst nicht erreichbar: {other}"),
+        other => {
+            eprintln!("Claude voice stream not reachable: {other}");
+            text("claude.unreachable")
+        }
+    }
+}
+
+/// What the user sees when the server ends the stream with an error.
+fn service_error(detail: &str) -> String {
+    if detail.is_empty() {
+        text("claude.serviceErrorPlain")
+    } else {
+        text_with("claude.serviceError", &[("detail", detail)])
     }
 }
 
@@ -103,14 +114,13 @@ pub async fn run(mut audio: AudioRx, events: EventTx, language: String) {
     let mut request = match url.into_client_request() {
         Ok(request) => request,
         Err(err) => {
-            let _ = events.send(Event::Error(format!("Ungültige Anfrage: {err}")));
+            eprintln!("Claude request not built: {err}");
+            let _ = events.send(Event::Error(text("error.unexpected")));
             return;
         }
     };
     let Ok(bearer) = HeaderValue::from_str(&format!("Bearer {token}")) else {
-        let _ = events.send(Event::Error(
-            "Claude-Token hat ein ungültiges Format".to_owned(),
-        ));
+        let _ = events.send(Event::Error(text("auth.claude.invalid")));
         return;
     };
     let headers = request.headers_mut();
@@ -126,17 +136,13 @@ pub async fn run(mut audio: AudioRx, events: EventTx, language: String) {
             return;
         }
         Err(_) => {
-            let _ = events.send(Event::Error(
-                "Claude-Sprachdienst antwortet nicht (Zeitüberschreitung)".to_owned(),
-            ));
+            let _ = events.send(Event::Error(text("claude.timeout")));
             return;
         }
     };
     let (mut sink, mut stream) = socket.split();
     if !send(&mut sink, Message::Text(KEEP_ALIVE.to_owned())).await {
-        let _ = events.send(Event::Error(
-            "Verbindung zu Claude sofort getrennt".to_owned(),
-        ));
+        let _ = events.send(Event::Error(text("claude.connectionLost")));
         return;
     }
 
@@ -152,7 +158,7 @@ pub async fn run(mut audio: AudioRx, events: EventTx, language: String) {
             chunk = audio.recv(), if !closing => match chunk {
                 Some(samples) => {
                     if !send(&mut sink, Message::Binary(pcm_bytes(&samples))).await {
-                        let _ = events.send(Event::Error("Verbindung zu Claude unterbrochen".to_owned()));
+                        let _ = events.send(Event::Error(text("claude.connectionLost")));
                         break;
                     }
                 }
@@ -185,7 +191,7 @@ pub async fn run(mut audio: AudioRx, events: EventTx, language: String) {
                         }
                         ServerMessage::Error(message) => {
                             if !closing {
-                                let _ = events.send(Event::Error(format!("Claude: {message}")));
+                                let _ = events.send(Event::Error(service_error(&message)));
                             }
                             break;
                         }
@@ -193,14 +199,15 @@ pub async fn run(mut audio: AudioRx, events: EventTx, language: String) {
                     },
                     Some(Ok(Message::Close(_))) | None => {
                         if !closing {
-                            let _ = events.send(Event::Error("Claude hat die Verbindung beendet".to_owned()));
+                            let _ = events.send(Event::Error(text("claude.connectionLost")));
                         }
                         break;
                     }
                     Some(Ok(_)) => {}
                     Some(Err(err)) => {
                         if !closing {
-                            let _ = events.send(Event::Error(format!("Verbindung zu Claude unterbrochen: {err}")));
+                            eprintln!("Claude voice stream failed: {err}");
+                            let _ = events.send(Event::Error(text("claude.connectionLost")));
                         }
                         break;
                     }

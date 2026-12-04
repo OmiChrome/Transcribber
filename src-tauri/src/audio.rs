@@ -8,6 +8,8 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::SampleFormat;
 use tokio::sync::mpsc::UnboundedSender;
 
+use crate::i18n::{text, text_with};
+
 pub const TARGET_RATE: u32 = 16_000;
 
 pub type LevelCallback = Box<dyn FnMut(f32) + Send>;
@@ -55,7 +57,8 @@ pub fn start(
                 }
             };
             if let Err(err) = stream.play() {
-                let _ = ready_tx.send(Err(format!("Mikrofon lässt sich nicht starten: {err}")));
+                eprintln!("microphone did not start: {err}");
+                let _ = ready_tx.send(Err(text("mic.openFailed")));
                 return;
             }
             let _ = ready_tx.send(Ok(()));
@@ -63,7 +66,10 @@ pub fn start(
             let _ = stop_rx.recv();
             drop(stream);
         })
-        .map_err(|err| format!("Audio-Thread konnte nicht starten: {err}"))?;
+        .map_err(|err| {
+            eprintln!("audio thread did not start: {err}");
+            text("error.unexpected")
+        })?;
 
     match ready_rx.recv_timeout(Duration::from_secs(5)) {
         Ok(Ok(())) => Ok(Capture {
@@ -71,7 +77,7 @@ pub fn start(
             _thread: thread,
         }),
         Ok(Err(err)) => Err(err),
-        Err(_) => Err("Mikrofon antwortet nicht".to_owned()),
+        Err(_) => Err(text("mic.noResponse")),
     }
 }
 
@@ -80,12 +86,15 @@ fn find_device(name: Option<&str>) -> Result<cpal::Device, String> {
     match name {
         Some(name) => host
             .input_devices()
-            .map_err(|err| format!("Mikrofone nicht lesbar: {err}"))?
+            .map_err(|err| {
+                eprintln!("input devices not readable: {err}");
+                text("mic.unreadable")
+            })?
             .find(|device| device.name().map(|n| n == name).unwrap_or(false))
-            .ok_or_else(|| format!("Mikrofon „{name}“ nicht gefunden")),
+            .ok_or_else(|| text_with("mic.notFound", &[("name", name)])),
         None => host
             .default_input_device()
-            .ok_or_else(|| "Kein Mikrofon gefunden".to_owned()),
+            .ok_or_else(|| text("mic.noDefault")),
     }
 }
 
@@ -96,9 +105,10 @@ fn build_stream(
     mut on_error: ErrorCallback,
 ) -> Result<cpal::Stream, String> {
     let device = find_device(name)?;
-    let config = device
-        .default_input_config()
-        .map_err(|err| format!("Mikrofon-Format nicht lesbar: {err}"))?;
+    let config = device.default_input_config().map_err(|err| {
+        eprintln!("input format not readable: {err}");
+        text("mic.unsupported")
+    })?;
     let format = config.sample_format();
     let stream_config: cpal::StreamConfig = config.into();
     let mut pipeline = Pipeline {
@@ -130,9 +140,15 @@ fn build_stream(
             on_error,
             None,
         ),
-        other => return Err(format!("Nicht unterstütztes Audioformat: {other}")),
+        other => {
+            eprintln!("unsupported sample format: {other}");
+            return Err(text("mic.unsupported"));
+        }
     };
-    stream.map_err(|err| format!("Mikrofon lässt sich nicht öffnen: {err}"))
+    stream.map_err(|err| {
+        eprintln!("input stream not opened: {err}");
+        text("mic.openFailed")
+    })
 }
 
 /// Downmix, level metering and resampling inside the audio callback.

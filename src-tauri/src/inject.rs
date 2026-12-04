@@ -84,9 +84,6 @@ fn push_char(ch: char, out: &mut Vec<INPUT>) {
     }
 }
 
-pub const BLOCKED: &str =
-    "Windows hat die Eingabe blockiert. Läuft das Zielfenster als Administrator?";
-
 /// Why typing stopped before the end.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Stop {

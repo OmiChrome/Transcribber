@@ -4,6 +4,7 @@ mod audio;
 mod auth;
 mod autostart;
 mod chrome;
+mod i18n;
 mod inject;
 mod overlay;
 mod providers;
@@ -19,14 +20,19 @@ use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{
     AppHandle, Emitter, Manager, RunEvent, State, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+    Wry,
 };
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
+use crate::i18n::{text, Language};
 use crate::session::Phase;
 use crate::settings::Settings;
 
 /// Command-line flag for testing: everything runs, but nothing is typed and Enter is never pressed.
 const DRY_RUN_FLAG: &str = "--dry-run";
+/// Tells both windows the new string table after the app language changed.
+const LANGUAGE_EVENT: &str = "app://language";
+const TRAY_ID: &str = "main";
 
 /// Shared application state, managed by Tauri.
 pub struct AppState {
@@ -53,24 +59,45 @@ fn get_settings(state: State<'_, AppState>) -> Settings {
     lock(&state.settings).clone()
 }
 
+/// How a save goes on after the hotkey step. `registration` is the result of registering the
+/// hotkey, or `None` when it was registered and unchanged (nothing to do). Returns whether the
+/// hotkey is registered now, or the message that stops the whole save.
+fn hotkey_outcome(changed: bool, registration: Option<Result<(), String>>) -> Result<bool, String> {
+    match registration {
+        None | Some(Ok(())) => Ok(true),
+        // A new hotkey that cannot be registered is not saved.
+        Some(Err(message)) if changed => Err(message),
+        // The stored hotkey is held by another app: everything else is still saved.
+        Some(Err(_)) => Ok(false),
+    }
+}
+
+/// What a save reports besides success: whether the hotkey is registered now.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SaveReport {
+    hotkey_ok: bool,
+}
+
 #[tauri::command]
 fn save_settings(
     app: AppHandle,
     state: State<'_, AppState>,
     settings: Settings,
-) -> Result<(), String> {
+) -> Result<SaveReport, String> {
     settings.validate()?;
     let previous = lock(&state.settings).clone();
     let hotkey_changed = previous.hotkey != settings.hotkey;
     // Also retries an unchanged hotkey that is not registered at the moment.
-    if hotkey_changed || !state.hotkey_ok.load(Ordering::SeqCst) {
-        if let Err(message) = register_hotkey(&app, &settings.hotkey) {
-            if hotkey_changed {
-                let _ = register_hotkey(&app, &previous.hotkey);
-            }
+    let registration = (hotkey_changed || !state.hotkey_ok.load(Ordering::SeqCst))
+        .then(|| register_hotkey(&app, &settings.hotkey));
+    let hotkey_ok = match hotkey_outcome(hotkey_changed, registration) {
+        Ok(registered) => registered,
+        Err(message) => {
+            let _ = register_hotkey(&app, &previous.hotkey);
             return Err(message);
         }
-    }
+    };
     if previous.autostart != settings.autostart {
         if let Err(message) = sync_autostart(settings.autostart) {
             if hotkey_changed {
@@ -80,18 +107,44 @@ fn save_settings(
         }
     }
     if let Err(err) = settings::save(&state.config_dir, &settings) {
+        eprintln!("settings not saved: {err}");
         if hotkey_changed {
             let _ = register_hotkey(&app, &previous.hotkey);
         }
         if previous.autostart != settings.autostart {
             let _ = sync_autostart(previous.autostart);
         }
-        return Err(format!(
-            "Einstellungen konnten nicht gespeichert werden: {err}"
-        ));
+        return Err(text("settings.saveFailed"));
     }
+    let language = settings.app_language;
     *lock(&state.settings) = settings;
-    Ok(())
+    if previous.app_language != language {
+        apply_language(&app, language);
+    }
+    Ok(SaveReport { hotkey_ok })
+}
+
+/// The string table of the current app language, for a window that has just opened.
+#[tauri::command]
+fn get_strings() -> i18n::Strings {
+    i18n::Strings::current()
+}
+
+/// Switches every text to `language` without a restart: Rust messages from now on, the tray menu
+/// now, and both windows through their listener.
+fn apply_language(app: &AppHandle, language: Language) {
+    i18n::set(language);
+    if let Some(tray) = app.tray_by_id(TRAY_ID) {
+        match tray_menu(app) {
+            Ok(menu) => {
+                if let Err(err) = tray.set_menu(Some(menu)) {
+                    eprintln!("tray menu not replaced: {err}");
+                }
+            }
+            Err(err) => eprintln!("tray menu not built: {err}"),
+        }
+    }
+    let _ = app.emit(LANGUAGE_EVENT, i18n::Strings::current());
 }
 
 /// While the settings window records a new hotkey, the current one is released, so pressing it
@@ -101,9 +154,10 @@ fn set_hotkey_capture(app: AppHandle, capturing: bool) -> Result<(), String> {
     if capturing {
         let state = app.state::<AppState>();
         state.hotkey_ok.store(false, Ordering::SeqCst);
-        app.global_shortcut()
-            .unregister_all()
-            .map_err(|err| err.to_string())
+        app.global_shortcut().unregister_all().map_err(|err| {
+            eprintln!("hotkey not released: {err}");
+            text("hotkey.releaseFailed")
+        })
     } else {
         restore_hotkey(&app)
     }
@@ -141,11 +195,6 @@ fn hotkey_status(state: State<'_, AppState>) -> bool {
     state.hotkey_ok.load(Ordering::SeqCst)
 }
 
-#[tauri::command]
-fn quit_app(app: AppHandle) {
-    app.exit(0);
-}
-
 /// Release builds keep the Run entry in step with the setting; debug builds never touch it, so a
 /// development build cannot point Windows at `target\debug`.
 fn sync_autostart(enabled: bool) -> Result<(), String> {
@@ -156,13 +205,12 @@ fn sync_autostart(enabled: bool) -> Result<(), String> {
     }
 }
 
-/// Shows a message in the settings window, now if it is open, otherwise when it opens.
+/// Shows a message in the settings window. The message is always stored and the event only wakes
+/// the page, which takes it with `take_notice` (also when it starts), so a page that has not
+/// registered its listener yet still shows it, and shows it once.
 fn notify_settings(app: &AppHandle, message: &str) {
-    if app.get_webview_window("settings").is_some() {
-        let _ = app.emit_to("settings", "settings://notice", message);
-    } else {
-        *lock(&app.state::<AppState>().notice) = Some(message.to_owned());
-    }
+    *lock(&app.state::<AppState>().notice) = Some(message.to_owned());
+    let _ = app.emit_to("settings", "settings://notice", ());
     show_settings(app);
 }
 
@@ -173,10 +221,14 @@ fn register_hotkey(app: &AppHandle, hotkey: &str) -> Result<(), String> {
     let shortcuts = app.global_shortcut();
     let result = shortcuts
         .unregister_all()
-        .map_err(|err| err.to_string())
+        .map_err(|err| {
+            eprintln!("hotkey not released: {err}");
+            text("hotkey.releaseFailed")
+        })
         .and_then(|()| {
             shortcuts.register(hotkey).map_err(|err| {
-                format!("Tastenkürzel „{hotkey}“ ist ungültig oder bereits belegt ({err})")
+                eprintln!("hotkey {hotkey} not registered: {err}");
+                text("hotkey.unavailable")
             })
         });
     state.hotkey_ok.store(result.is_ok(), Ordering::SeqCst);
@@ -209,6 +261,7 @@ fn show_settings(app: &AppHandle) {
         None => match build_window(app, "settings") {
             Ok(window) => {
                 chrome::round_corners(&window);
+                chrome::apply_acrylic(&window, chrome::SETTINGS_TINT);
                 window
             }
             Err(err) => {
@@ -222,20 +275,18 @@ fn show_settings(app: &AppHandle) {
     let _ = window.set_focus();
 }
 
-fn build_tray(app: &AppHandle) -> tauri::Result<()> {
-    let toggle = MenuItem::with_id(
-        app,
-        "toggle",
-        "Aufnahme starten / stoppen",
-        true,
-        None::<&str>,
-    )?;
-    let open = MenuItem::with_id(app, "settings", "Einstellungen …", true, None::<&str>)?;
+/// The tray menu in the current app language; rebuilt when the language changes.
+fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
+    let toggle = MenuItem::with_id(app, "toggle", text("tray.toggle"), true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "settings", text("tray.settings"), true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
-    let quit = MenuItem::with_id(app, "quit", "Beenden", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&toggle, &open, &separator, &quit])?;
+    let quit = MenuItem::with_id(app, "quit", text("app.quit"), true, None::<&str>)?;
+    Menu::with_items(app, &[&toggle, &open, &separator, &quit])
+}
 
-    let mut builder = TrayIconBuilder::with_id("main")
+fn build_tray(app: &AppHandle) -> tauri::Result<()> {
+    let menu = tray_menu(app)?;
+    let mut builder = TrayIconBuilder::with_id(TRAY_ID)
         .tooltip("Transcribber")
         .menu(&menu)
         .show_menu_on_left_click(false)
@@ -269,7 +320,7 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             if args.iter().any(|arg| arg == DRY_RUN_FLAG) && !app.state::<AppState>().dry_run {
                 // The flag cannot reach a running instance, which would really type.
-                notify_settings(app, "Transcribber läuft schon ohne --dry-run und tippt echt. Erst beenden, dann mit --dry-run starten.");
+                notify_settings(app, &text("app.alreadyRunning"));
             } else {
                 show_settings(app);
             }
@@ -287,6 +338,8 @@ fn main() {
             let config_dir = app.path().app_config_dir()?;
             let first_run = !settings::file_path(&config_dir).exists();
             let settings = settings::load(&config_dir);
+            // Before anything builds a text: the tray menu below and every message after it.
+            i18n::set(settings.app_language);
             let hotkey = settings.hotkey.clone();
             let autostart_enabled = settings.autostart;
             app.manage(AppState {
@@ -318,6 +371,13 @@ fn main() {
                 api.prevent_close();
                 let _ = window.hide();
             }
+            // A move to a monitor with another scale resizes the window (WM_DPICHANGED), as does
+            // the error height: the capsule region and the position follow the actual size.
+            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. }
+                if window.label() == "overlay" =>
+            {
+                overlay::refit(window.app_handle());
+            }
             // Closing the window while it records a hotkey must not leave the app without one.
             WindowEvent::Destroyed if window.label() == "settings" => {
                 let app = window.app_handle();
@@ -333,14 +393,14 @@ fn main() {
             set_hotkey_capture,
             list_microphones,
             auth_status,
+            get_strings,
             take_notice,
-            hotkey_status,
-            quit_app
+            hotkey_status
         ])
         .build(tauri::generate_context!())
         .expect("Transcribber failed to start")
         .run(|_app, event| {
-            // Stay in the tray when the last visible window closes; only "Beenden" (exit code set) quits.
+            // Stay in the tray when the last visible window closes; only "Quit" (exit code set) quits.
             if let RunEvent::ExitRequested {
                 code: None, api, ..
             } = event
@@ -348,4 +408,45 @@ fn main() {
                 api.prevent_exit();
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quitting_is_only_offered_in_the_tray_menu() {
+        // 2026-12-04, the owner: quitting from the settings window happened too easily by
+        // accident, so only the tray menu quits the app.
+        let page = include_str!("../../ui/settings.html");
+        let script = include_str!("../../ui/settings.js");
+        assert!(
+            !page.contains("app.quit"),
+            "the settings window must not offer Quit"
+        );
+        assert!(
+            !script.contains("quit_app"),
+            "the settings page must not quit the app"
+        );
+    }
+
+    #[test]
+    fn a_new_hotkey_that_cannot_be_registered_stops_the_save() {
+        assert_eq!(
+            hotkey_outcome(true, Some(Err("taken".to_owned()))),
+            Err("taken".to_owned())
+        );
+        assert_eq!(hotkey_outcome(true, Some(Ok(()))), Ok(true));
+    }
+
+    #[test]
+    fn an_unchanged_hotkey_held_by_another_app_does_not_block_other_settings() {
+        // The other fields are saved; the hotkey state is reported on its own.
+        assert_eq!(
+            hotkey_outcome(false, Some(Err("taken".to_owned()))),
+            Ok(false)
+        );
+        assert_eq!(hotkey_outcome(false, Some(Ok(()))), Ok(true));
+        assert_eq!(hotkey_outcome(false, None), Ok(true));
+    }
 }

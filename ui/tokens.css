@@ -1,57 +1,145 @@
 /* Design tokens of both windows, the only place these values are written (APP.md, "Werte an einer
-   Stelle"). Each value and its reason is in DESIGN.md. */
+   Stelle"). Each value and its reason is in DESIGN.md ("Material: Live glass"). Text contrast is
+   measured on rendered pixels over three desktops by the preview
+   (.harness/runs/2026-12-04-ui-polish/preview/pixels.py). */
 :root {
   color-scheme: dark;
 
-  /* Glass: the window backdrop is DWM acrylic or blur; the tint keeps text readable over white. */
-  --tint: rgba(18, 18, 22, 0.74);
-  --sheen-strong: rgba(255, 255, 255, 0.06);
-  --sheen-soft: rgba(255, 255, 255, 0.02);
-  --sheen-none: rgba(255, 255, 255, 0);
-  --rim-light: rgba(255, 255, 255, 0.2);
-  --rim-dark: rgba(0, 0, 0, 0.35);
+  /* Live glass. The settings window keeps showing the desktop and the windows behind it, blurred by
+     the DWM accent-policy acrylic (grey tint, stays on while the window is inactive); the dictation
+     bar has no OS blur and is its own dense capsule. The page can only paint over the blur (CSS
+     backdrop-filter does not blur in the transparent WebView2 window, so none is used), so the
+     glass comes from light: a light sheet tint, local smoky tint only where text sits,
+     bright rims, inner light along the edges, a faint chromatic fringe, a pointer-following
+     highlight and liquid motion. The sheet is one surface from the title bar to the footer. */
+  /* The sheet, from the top: a soft extra tint toward the top and the bottom edge, where the brand,
+     the save status and the quit link sit directly on the sheet (no band: it fades out over about
+     twice the bar height), the light from the upper left, the base tint. */
+  --sheet:
+    linear-gradient(180deg, rgba(14, 16, 22, 0.24), rgba(14, 16, 22, 0) 96px, rgba(14, 16, 22, 0) calc(100% - 96px), rgba(14, 16, 22, 0.22)),
+    linear-gradient(162deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.02) 34%, rgba(255, 255, 255, 0) 55%),
+    linear-gradient(180deg, rgba(14, 16, 22, 0.14), rgba(14, 16, 22, 0.2));
+  /* Shade under every text: a soft dark shadow that follows the letters. */
+  --halo: 0 0 1px rgba(0, 0, 0, 0.32), 0 1px 3px rgba(0, 0, 0, 0.32), 0 0 14px rgba(0, 0, 0, 0.36);
 
-  /* Layers on the one glass sheet (no second blur) */
-  --layer: rgba(255, 255, 255, 0.04);
-  --layer-hover: rgba(255, 255, 255, 0.07);
-  --layer-press: rgba(255, 255, 255, 0.02);
-  --layer-rim: rgba(255, 255, 255, 0.06);
-  --row-hover: rgba(255, 255, 255, 0.025);
-  --row-press: rgba(255, 255, 255, 0.01);
-  --hairline: rgba(255, 255, 255, 0.1);
-  --control: rgba(255, 255, 255, 0.06);
-  --control-hover: rgba(255, 255, 255, 0.1);
-  --control-press: rgba(255, 255, 255, 0.03);
-  --control-edge: rgba(255, 255, 255, 0.58);
-  --keycap-top: rgba(255, 255, 255, 0.14);
-  --keycap-bottom: rgba(255, 255, 255, 0.06);
-  --keycap-edge: rgba(255, 255, 255, 0.2);
-  --keycap-edge-low: rgba(255, 255, 255, 0.08);
-  --keycap-highlight: rgba(255, 255, 255, 0.28);
-  --keycap-base: rgba(0, 0, 0, 0.35);
-  --scrollbar: rgba(255, 255, 255, 0.25);
-  --menu-surface: #1d1d21;
-  /* The select arrow is an SVG, so its colour (--text-2) is written into it here. */
-  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23e2e2e8' stroke-width='1.3'/%3E%3C/svg%3E");
+  /* Light of every glass object: the rim ring (bright on top, faint at the sides, brighter again at
+     the bottom), the bright band along the top, the pointer sheen and the press glow. */
+  --rim-top: rgba(255, 255, 255, 0.78);
+  --rim-side: rgba(255, 255, 255, 0.16);
+  --rim-low: rgba(255, 255, 255, 0.34);
+  --band: rgba(255, 255, 255, 0.16);
+  --sheen: 0.08;
+  --press-glow: 0.05;
+  /* Thickness: inner light along the top and bottom edges, blue fringe left, warm fringe right. */
+  --thick:
+    inset 0 12px 18px -14px rgba(255, 255, 255, 0.34),
+    inset 0 -14px 20px -16px rgba(255, 255, 255, 0.22),
+    inset 3px 0 4px -3px rgba(130, 200, 255, 0.4),
+    inset -3px 0 4px -3px rgba(255, 170, 130, 0.36);
+  --window-rim: linear-gradient(180deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.14) 12%, rgba(255, 255, 255, 0.1) 80%, rgba(255, 255, 255, 0.22));
 
-  /* Text and signal colours */
-  --text: #f3f3f5;
-  --text-2: #e2e2e8;
-  --accent: #ff6a3d;
-  --accent-hover: #ff7d55;
-  --on-accent: #1a1210;
-  --ok: #96e6bd;
-  --error: #ffd0c8;
+  /* Panels (one per section, title inside): local smoky tint where text sits, sized for a white
+     window behind. Route cards are clear glass on their panel. */
+  --panel: linear-gradient(180deg, rgba(8, 10, 16, 0.39), rgba(8, 10, 16, 0.42));
+  --panel-shadow: var(--thick), 0 16px 34px -18px rgba(0, 0, 0, 0.5);
+  --card: linear-gradient(180deg, rgba(8, 10, 16, 0.08), rgba(8, 10, 16, 0.13));
+  --card-shadow: var(--thick), 0 10px 20px -12px rgba(0, 0, 0, 0.45);
+  --hairline: rgba(255, 255, 255, 0.12);
+  --row-hover: rgba(255, 255, 255, 0.04);
+
+  /* Clear glass controls (buttons, selects, keycaps): darker across the text line. */
+  --control: linear-gradient(180deg, rgba(255, 255, 255, 0.13), rgba(0, 0, 0, 0.12) 30%, rgba(0, 0, 0, 0.14) 74%, rgba(255, 255, 255, 0.06));
+  --control-shadow: inset 0 5px 6px -6px rgba(255, 255, 255, 0.5), inset 0 -4px 6px -5px rgba(255, 255, 255, 0.28),
+    inset 2px 0 3px -2px rgba(130, 200, 255, 0.45), inset -2px 0 3px -2px rgba(255, 170, 130, 0.4), 0 8px 16px -8px rgba(0, 0, 0, 0.55);
+  --key: linear-gradient(180deg, rgba(255, 255, 255, 0.15), rgba(0, 0, 0, 0.06) 30%, rgba(0, 0, 0, 0.1) 76%, rgba(255, 255, 255, 0.06));
+  --key-shadow: inset 0 7px 8px -8px rgba(255, 255, 255, 0.55), inset 0 -6px 8px -7px rgba(255, 255, 255, 0.3),
+    inset 2px 0 3px -2px rgba(130, 200, 255, 0.45), inset -2px 0 3px -2px rgba(255, 170, 130, 0.4),
+    0 2px 0 rgba(0, 0, 0, 0.32), 0 12px 20px -10px rgba(0, 0, 0, 0.55);
+  --capture-ring: inset 0 0 0 1px var(--accent);
+  --capture-glow: 0 6px 16px -6px rgba(255, 106, 61, 0.5);
+
+  /* The empty radio is a small well. */
+  --well: linear-gradient(180deg, rgba(0, 0, 0, 0.34), rgba(0, 0, 0, 0.24));
+  /* Switch tracks are glass like the other controls: a translucent fill, a bright rim along the top
+     and a darker lower edge. On, the glass is tinted in the accent, dense enough to read orange at
+     a glance. */
+  --track: linear-gradient(180deg, rgba(0, 0, 0, 0.2), rgba(0, 0, 0, 0.24) 55%, rgba(0, 0, 0, 0.32));
+  --track-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.16),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.32), inset 0 -6px 8px -6px rgba(0, 0, 0, 0.3);
+  --track-band: linear-gradient(180deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0) 50%);
+  --track-on: linear-gradient(180deg, rgba(255, 138, 102, 0.9), rgba(255, 106, 61, 0.84) 45%, rgba(224, 78, 34, 0.9));
+  --track-shadow-on: inset 0 1px 0 rgba(255, 228, 216, 0.85), inset 0 0 0 1px rgba(255, 196, 172, 0.3),
+    inset 0 -1px 0 rgba(110, 30, 6, 0.5), inset 0 -6px 8px -6px rgba(110, 30, 6, 0.36), 0 4px 14px -4px rgba(255, 106, 61, 0.5);
+  --radio-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.4), inset 0 0 0 1px rgba(255, 255, 255, 0.28);
+  --radio-on-shadow: inset 0 1px 0 rgba(255, 210, 190, 0.8), 0 3px 10px -2px rgba(255, 106, 61, 0.6);
+  --bead: linear-gradient(180deg, #e4e4ea, #b9b9c2);
+  --bead-on: linear-gradient(180deg, #fff8f4, #ebe3df);
+  --bead-shadow: inset 0 1px 0 #fff, inset 0 -1px 0 rgba(0, 0, 0, 0.25), 0 0 0 1px rgba(0, 0, 0, 0.35), 0 2px 5px rgba(0, 0, 0, 0.35);
+  /* Held, the bead swells into a clear glass lens (light only; nothing behind it is bent). */
+  --thumb-lens-fill: radial-gradient(circle at 50% 30%, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.04) 70%);
+  --thumb-lens-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), inset 0 0 0 1px rgba(255, 255, 255, 0.45), inset 0 -6px 10px -6px rgba(255, 255, 255, 0.5),
+    inset 2px 0 3px -2px rgba(130, 200, 255, 0.6), inset -2px 0 3px -2px rgba(255, 170, 130, 0.55), 0 6px 16px -4px rgba(0, 0, 0, 0.5);
+
+  /* The selection lens over the chosen route card; while it slides it turns clear. */
+  --lens: linear-gradient(180deg, rgba(255, 106, 61, 0.14), rgba(255, 106, 61, 0.05));
+  /* One outline; the inner reflex is soft and faint, so it does not draw a second line beside it. */
+  --lens-shadow: inset 0 0 0 1.5px rgba(255, 140, 100, 0.95), inset 0 4px 6px -4px rgba(255, 214, 196, 0.22),
+    inset 0 0 22px rgba(255, 106, 61, 0.3), 0 14px 30px -12px rgba(255, 106, 61, 0.55);
+  --lens-moving: rgba(255, 255, 255, 0.04);
+  --lens-shadow-moving: inset 0 0 0 1.5px rgba(255, 255, 255, 0.8), inset 0 2px 0 rgba(255, 255, 255, 0.6),
+    inset 0 -10px 18px -12px rgba(255, 255, 255, 0.5), 0 22px 40px -14px rgba(0, 0, 0, 0.55);
+
+  /* Title bar and footer have no surface of their own; only the window buttons light up on hover.
+     The content fades out over this distance before them (settings.js sets how far, up to it). */
+  --edge-fade: 28px;
+  --window-button-hover: rgba(255, 255, 255, 0.12);
   --close: #c42b1c;
   --close-press: #a52618;
+
+  /* Dictation bar: no OS blur behind it, so the fill is dense enough that text behind the bar does
+     not read through (0.82 to 0.88 at the rims, 0.92 across the text band; overlay.rs tests it). */
+  --capsule:
+    linear-gradient(172deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0) 45%),
+    linear-gradient(180deg, rgba(10, 12, 18, 0.9), rgba(10, 12, 18, 0.95) 26%, rgba(10, 12, 18, 0.95) 72%, rgba(10, 12, 18, 0.92));
+  --capsule-tall:
+    linear-gradient(172deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0) 30%),
+    linear-gradient(180deg, rgba(10, 12, 18, 0.9), rgba(10, 12, 18, 0.95) 12%, rgba(10, 12, 18, 0.95) 88%, rgba(10, 12, 18, 0.92));
+  --chip: linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(0, 0, 0, 0.12) 40%, rgba(0, 0, 0, 0.14));
+  --chip-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), inset 0 0 0 1px rgba(255, 255, 255, 0.12), inset 0 -4px 6px -5px rgba(255, 255, 255, 0.25);
+
+  --scrollbar: rgba(255, 255, 255, 0.4);
+  --scrollbar-hover: rgba(255, 255, 255, 0.55);
+  --menu-surface: #1d1d21;
+  /* The select arrow is an SVG, so its colour (--text-2) is written into it here. */
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23f2f2f6' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  /* The check in the chosen route's radio is an SVG, so its colour (--on-accent) is written here. */
+  --check-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.4 2.4 4.6-5' fill='none' stroke='%231a1210' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+
+  /* Text and signal colours */
+  --text: #ffffff;
+  --text-2: #ececf1;
+  --menu-text: #f3f3f5;
+  --accent: #ff6a3d;
+  --accent-hover: #ff7d55;
+  --accent-deep: #e04e22;
+  --on-accent: #1a1210;
+  --ok: #96e6bd;
+  --error: #ffd3cc;
   --focus: #ffffff;
 
-  /* Shape */
+  /* Shape: concentric, an inner radius plus its inset gives the outer radius. */
   --radius-window: 8px;
-  --radius-group: 12px;
-  --radius-control: 8px;
-  --radius-switch: 12px;
+  --radius-panel: 28px;
+  --radius-card: 20px;
+  --radius-key: 14px;
+  --radius-pill: 999px;
   --radius-bar: 2px;
+  /* The dictation bar is a capsule of this radius; overlay.rs clips the window to the same shape. */
+  --radius-bar-window: 28px;
+  --control-height: 32px;
+  --lens-size: 40px;
+  --chip-height: 28px;
+  --inset: 12px;
 
   /* Space, on a 4 px base; the 2 px half step only separates a label from its hint */
   --space-half: 2px;
@@ -59,14 +147,22 @@
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
+  --space-5: 20px;
   --space-6: 24px;
+  --titlebar-height: 44px;
+  --scrollbar-size: 10px;
 
   /* Time */
-  --fast: 120ms;
+  --fast: 140ms;
   --normal: 160ms;
+  --spring: 560ms;
+  --slide: 620ms;
   --wave: 900ms;
   --wave-step: 90ms;
   --ease-out: cubic-bezier(0.3, 0.7, 0.4, 1);
+  /* Overshoot: pressed glass gives and springs back past its rest size. */
+  --ease-liquid: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-slide: cubic-bezier(0.45, 0.05, 0.35, 1);
 
   /* Type */
   --font-text: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;

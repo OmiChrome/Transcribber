@@ -7,7 +7,10 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use tauri_plugin_global_shortcut::Shortcut;
 
-/// Languages offered in the UI. Claude needs a language code; Codex detects the language itself.
+use crate::i18n::{self, Language};
+
+/// Dictation languages offered in the UI. Claude needs a language code; Codex detects the language
+/// itself.
 pub const LANGUAGES: &[&str] = &["de", "en", "fr", "es", "it", "nl", "pl", "pt", "tr"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -34,7 +37,11 @@ pub struct Settings {
     pub microphone: Option<String>,
     /// Toggle shortcut in global-hotkey syntax, e.g. "Ctrl+Shift+Space".
     pub hotkey: String,
+    /// Dictation language (sent to Claude Code), not the language of the app.
     pub language: String,
+    /// Language of the interface and of every message. Missing in files written before it existed;
+    /// those get the Windows display language.
+    pub app_language: Language,
     /// Type each final sentence while recording instead of everything on stop.
     pub live_typing: bool,
     /// Press Enter after the last text has been typed.
@@ -50,6 +57,7 @@ impl Default for Settings {
             microphone: None,
             hotkey: "Ctrl+Shift+Space".to_owned(),
             language: "de".to_owned(),
+            app_language: Language::system(),
             live_typing: true,
             press_enter: false,
             autostart: true,
@@ -60,27 +68,30 @@ impl Default for Settings {
 impl Settings {
     pub fn validate(&self) -> Result<(), String> {
         if !LANGUAGES.contains(&self.language.as_str()) {
-            return Err(format!("Unbekannte Sprache „{}“", self.language));
+            return Err(i18n::text_with(
+                "dictationLanguage.unknown",
+                &[("code", &self.language)],
+            ));
         }
         if self.hotkey.trim().is_empty() {
-            return Err("Tastenkürzel fehlt".to_owned());
+            return Err(i18n::text("hotkey.missing"));
         }
         // Any key alone or with modifiers is allowed (owner decision 2026-12-03); it only has to
         // be a key Windows can register.
         if self.hotkey.parse::<Shortcut>().is_err() {
-            return Err(format!(
-                "Tastenkürzel „{}“ kennt Windows nicht",
-                self.hotkey
+            return Err(i18n::text_with(
+                "hotkey.unsupported",
+                &[("hotkey", &self.hotkey)],
             ));
         }
         // The Enter we send after the text would trigger our own hotkey instead of the target.
         let bare_enter =
             ["enter", "numpadenter"].contains(&self.hotkey.trim().to_lowercase().as_str());
         if self.press_enter && bare_enter {
-            return Err(
-                "Enter allein geht nicht als Tastenkürzel, solange „Danach Enter drücken“ an ist"
-                    .to_owned(),
-            );
+            return Err(i18n::text_with(
+                "hotkey.enterConflict",
+                &[("option", &i18n::text("typing.pressEnter"))],
+            ));
         }
         Ok(())
     }
@@ -189,6 +200,7 @@ mod tests {
             microphone: Some("Mikrofon (USB)".to_owned()),
             hotkey: "Ctrl+Alt+KeyD".to_owned(),
             language: "en".to_owned(),
+            app_language: Language::De,
             live_typing: false,
             press_enter: true,
             autostart: false,
@@ -215,6 +227,61 @@ mod tests {
         let loaded = load(&dir);
         assert_eq!(loaded.language, "de");
         assert_eq!(loaded.provider, Provider::Codex);
+        let _ = fs::remove_dir_all(&dir);
+    }
+    /// A file written before the app language existed keeps every value and gets the system
+    /// language.
+    #[test]
+    fn file_without_app_language_keeps_its_values() {
+        let dir = temp_dir("noapplang");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            file_path(&dir),
+            r#"{"provider":"codex","microphone":"Mikrofon (USB)","hotkey":"Pause","language":"en","liveTyping":false,"pressEnter":true,"autostart":false}"#,
+        )
+        .unwrap();
+        let loaded = load(&dir);
+        assert_eq!(
+            loaded,
+            Settings {
+                provider: Provider::Codex,
+                microphone: Some("Mikrofon (USB)".to_owned()),
+                hotkey: "Pause".to_owned(),
+                language: "en".to_owned(),
+                app_language: Language::system(),
+                live_typing: false,
+                press_enter: true,
+                autostart: false,
+            }
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn no_file_gives_the_system_language() {
+        let dir = temp_dir("nofile");
+        assert_eq!(load(&dir).app_language, Language::system());
+    }
+
+    #[test]
+    fn app_language_is_stored_and_a_bad_value_keeps_the_rest() {
+        let dir = temp_dir("applang");
+        let settings = Settings {
+            app_language: Language::De,
+            ..Settings::default()
+        };
+        save(&dir, &settings).unwrap();
+        let text = fs::read_to_string(file_path(&dir)).unwrap();
+        assert!(text.contains(r#""appLanguage": "de""#), "{text}");
+        fs::write(
+            file_path(&dir),
+            r#"{"appLanguage":"xx","provider":"codex","hotkey":"F9"}"#,
+        )
+        .unwrap();
+        let loaded = load(&dir);
+        assert_eq!(loaded.app_language, Language::system());
+        assert_eq!(loaded.provider, Provider::Codex);
+        assert_eq!(loaded.hotkey, "F9");
         let _ = fs::remove_dir_all(&dir);
     }
 }

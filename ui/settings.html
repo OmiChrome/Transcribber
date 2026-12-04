@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="de">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -8,90 +8,101 @@
   <link rel="stylesheet" href="settings.css">
 </head>
 <body>
+  <!-- All text comes from the string tables (i18n.js); only the product name is written here.
+       Each section is one glass panel with its title inside (legibility over a white window). -->
   <header class="titlebar" data-tauri-drag-region>
     <div class="brand" data-tauri-drag-region>
       <span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
       <span data-tauri-drag-region>Transcribber</span>
     </div>
     <div class="window-buttons">
-      <button id="btn-min" type="button" aria-label="Minimieren"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 5h8"/></svg></button>
-      <button id="btn-close" type="button" class="close" aria-label="Fenster schließen"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7"/></svg></button>
+      <button id="btn-min" type="button" data-i18n-label="window.minimize"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 5h8"/></svg></button>
+      <button id="btn-close" type="button" class="close" data-i18n-label="window.close"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7"/></svg></button>
     </div>
   </header>
 
-  <main>
-    <section class="hotkey" aria-labelledby="hotkey-title">
-      <h1 id="hotkey-title">Tastenkürzel für das Diktat</h1>
+  <main inert>
+    <section class="hotkey panel glass" aria-labelledby="hotkey-title">
+      <h1 id="hotkey-title" data-i18n="hotkey.title"></h1>
       <div class="hotkey-row">
         <div class="keys" id="hotkey-keys" aria-live="polite"></div>
-        <button type="button" id="hotkey-change" class="button" aria-describedby="hotkey-help">Ändern</button>
+        <button type="button" id="hotkey-change" class="button glass liquid"></button>
       </div>
-      <p class="help" id="hotkey-help">Einmal drücken startet die Aufnahme. Nochmal drücken tippt den Text in das Fenster, in dem du gestartet hast.</p>
       <p class="message" id="hotkey-message" role="status"></p>
     </section>
 
-    <section aria-labelledby="route-title">
-      <h2 id="route-title">Schnittstelle</h2>
+    <section class="panel glass" aria-labelledby="route-title">
+      <h2 id="route-title" data-i18n="route.title"></h2>
       <div class="routes" role="radiogroup" aria-labelledby="route-title">
-        <label class="route">
+        <label class="route glass liquid">
           <input type="radio" name="provider" value="claude">
-          <span class="route-head"><span class="route-name">Claude Code</span><span class="radio" aria-hidden="true"></span></span>
-          <span class="route-kind">Live, Wort für Wort</span>
-          <span class="route-auth" id="auth-claude" data-state="loading">Prüfe Anmeldung …</span>
+          <span class="route-head"><span class="route-name" data-i18n="route.claude.name"></span><span class="radio" aria-hidden="true"></span></span>
+          <span class="route-kind" data-i18n="route.claude.kind"></span>
+          <span class="route-auth" id="auth-claude" data-state="loading"></span>
         </label>
-        <label class="route">
+        <label class="route glass liquid">
           <input type="radio" name="provider" value="codex">
-          <span class="route-head"><span class="route-name">Codex</span><span class="radio" aria-hidden="true"></span></span>
-          <span class="route-kind">Satzweise nach jeder Sprechpause</span>
-          <span class="route-auth" id="auth-codex" data-state="loading">Prüfe Anmeldung …</span>
+          <span class="route-head"><span class="route-name" data-i18n="route.codex.name"></span><span class="radio" aria-hidden="true"></span></span>
+          <span class="route-kind" data-i18n="route.codex.kind"></span>
+          <span class="route-auth" id="auth-codex" data-state="loading"></span>
         </label>
+        <span class="route-lens" aria-hidden="true"></span>
       </div>
     </section>
 
-    <section aria-labelledby="capture-title">
-      <h2 id="capture-title">Aufnahme</h2>
+    <section class="panel glass" aria-labelledby="capture-title">
+      <h2 id="capture-title" data-i18n="capture.title"></h2>
       <div class="group">
         <div class="row">
-          <label class="row-label" for="microphone">Mikrofon<small id="microphone-hint">Lade Mikrofone …</small></label>
-          <select id="microphone" aria-describedby="microphone-hint" disabled></select>
+          <label class="row-label" for="microphone"><span data-i18n="mic.label"></span><small id="microphone-hint"></small></label>
+          <span class="select glass liquid"><select id="microphone" aria-describedby="microphone-hint" disabled></select></span>
         </div>
         <div class="row">
-          <label class="row-label" for="language">Sprache<small>Für Claude. Codex erkennt die Sprache selbst.</small></label>
-          <select id="language">
-            <option value="de">Deutsch</option>
-            <option value="en">English</option>
-            <option value="fr">Français</option>
-            <option value="es">Español</option>
-            <option value="it">Italiano</option>
-            <option value="nl">Nederlands</option>
-            <option value="pl">Polski</option>
-            <option value="pt">Português</option>
-            <option value="tr">Türkçe</option>
-          </select>
+          <label class="row-label" for="language"><span data-i18n="dictationLanguage.label"></span><small id="language-hint" data-i18n="dictationLanguage.hint"></small></label>
+          <span class="select glass liquid"><select id="language" aria-describedby="language-hint">
+              <option value="de" data-i18n="dictationLanguage.de"></option>
+              <option value="en" data-i18n="dictationLanguage.en"></option>
+              <option value="fr" data-i18n="dictationLanguage.fr"></option>
+              <option value="es" data-i18n="dictationLanguage.es"></option>
+              <option value="it" data-i18n="dictationLanguage.it"></option>
+              <option value="nl" data-i18n="dictationLanguage.nl"></option>
+              <option value="pl" data-i18n="dictationLanguage.pl"></option>
+              <option value="pt" data-i18n="dictationLanguage.pt"></option>
+              <option value="tr" data-i18n="dictationLanguage.tr"></option>
+            </select>
+          </span>
         </div>
       </div>
     </section>
 
-    <section aria-labelledby="send-title">
-      <h2 id="send-title">Beim Abschicken</h2>
+    <section class="panel glass" aria-labelledby="typing-title">
+      <h2 id="typing-title" data-i18n="typing.title"></h2>
       <div class="group">
         <label class="row">
-          <span class="row-label">Sätze live eintippen<small>Jeder fertige Satz landet sofort im Zielfenster.</small></span>
-          <input type="checkbox" id="liveTyping" class="switch" role="switch">
+          <span class="row-label"><span data-i18n="typing.live"></span><small data-i18n="typing.liveHint"></small></span>
+          <input type="checkbox" id="liveTyping" class="switch liquid" role="switch">
         </label>
         <label class="row">
-          <span class="row-label">Danach Enter drücken<small>Schickt die Nachricht direkt ab, etwa im Terminal.</small></span>
-          <input type="checkbox" id="pressEnter" class="switch" role="switch">
+          <span class="row-label"><span data-i18n="typing.pressEnter"></span><small data-i18n="typing.pressEnterHint"></small></span>
+          <input type="checkbox" id="pressEnter" class="switch liquid" role="switch">
         </label>
       </div>
     </section>
 
-    <section aria-labelledby="app-title">
-      <h2 id="app-title">Programm</h2>
+    <section class="panel glass" aria-labelledby="general-title">
+      <h2 id="general-title" data-i18n="general.title"></h2>
       <div class="group">
+        <div class="row">
+          <label class="row-label" for="appLanguage"><span data-i18n="appLanguage.label"></span></label>
+          <span class="select glass liquid"><select id="appLanguage">
+              <option value="en" lang="en" data-i18n="appLanguage.en"></option>
+              <option value="de" lang="de" data-i18n="appLanguage.de"></option>
+            </select>
+          </span>
+        </div>
         <label class="row">
-          <span class="row-label">Mit Windows starten<small>Transcribber liegt nach der Anmeldung im Infobereich bereit.</small></span>
-          <input type="checkbox" id="autostart" class="switch" role="switch">
+          <span class="row-label"><span data-i18n="autostart.label"></span></span>
+          <input type="checkbox" id="autostart" class="switch liquid" role="switch">
         </label>
       </div>
     </section>
@@ -99,8 +110,9 @@
 
   <footer>
     <p id="status" role="status" aria-live="polite"></p>
-    <button type="button" id="btn-quit" class="link">Transcribber beenden</button>
   </footer>
+  <script src="i18n.js"></script>
+  <script src="glass.js"></script>
   <script src="settings.js"></script>
 </body>
 </html>

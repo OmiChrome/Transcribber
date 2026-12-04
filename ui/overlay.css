@@ -1,45 +1,85 @@
-/* The dictation pill: the whole window is glass (DWM blur, which stays on while the window is not
-   active; the overlay never is). Tokens: tokens.css. */
+/* The dictation bar in Live glass: one glass capsule. The window is DWM blur (it stays on while the
+   window is not active; the bar never is), clipped to the capsule by overlay.rs. The capsule is
+   clear at the rim and shaded only across the text band. Tokens: tokens.css. */
 :root { font-family: var(--font-text); }
 
 html { height: 100%; background: transparent; }
 
 body {
-  position: relative;
   margin: 0;
   height: 100%;
-  box-sizing: border-box;
   overflow: hidden;
   color: var(--text);
-  background: var(--tint);
+  text-shadow: var(--halo);
   user-select: none;
   -webkit-user-select: none;
 }
 
-/* Light on the glass, as on the settings sheet: sheen and upper rim. */
-body::before,
-body::after {
-  content: "";
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-}
-body::before { background: linear-gradient(170deg, var(--sheen-strong), var(--sheen-none) 55%); }
-body::after {
-  border-radius: var(--radius-window);
-  box-shadow: inset 0 1px 0 var(--rim-light), inset 0 -1px 0 var(--rim-dark);
-}
-
+/* The capsule fills the window. Concentric: the lens and the state chip sit as far from the edge
+   as their own radius is smaller than the capsule's. */
 main {
+  position: relative;
+  box-sizing: border-box;
   height: 100%;
+  overflow: hidden;
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  padding: 0 var(--space-4);
+  padding: var(--space-2) calc(var(--radius-bar-window) - var(--chip-height) / 2) var(--space-2) var(--space-2);
+  border-radius: var(--radius-bar-window);
+  background: var(--capsule);
+  box-shadow: var(--thick);
 }
 
-/* The bar spacing belongs to the five-bar mark, not to the layout grid. */
-.meter { flex: none; display: flex; align-items: center; gap: 3px; height: 24px; }
+/* The capsule's light: a bright band along the upper edge (above the text) and the rim ring, bright
+   on top, faint at the sides, brighter again at the bottom. The lens and the state chip are glass
+   objects with the same light. */
+main::before,
+main::after,
+.lens::before,
+.lens::after,
+.state::before,
+.state::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+main::before,
+.lens::before,
+.state::before {
+  z-index: -1;
+  background: linear-gradient(180deg, var(--band), rgba(255, 255, 255, 0) var(--band-height, 9px));
+}
+main::after,
+.lens::after,
+.state::after {
+  z-index: 2;
+  padding: 1px;
+  background: linear-gradient(180deg, var(--rim-top), var(--rim-side) 38%, var(--rim-side) 70%, var(--rim-low));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+.lens::after, .state::after { z-index: -1; }
+main { isolation: isolate; }
+
+/* The five-bar mark in a glass lens. The bar spacing belongs to the mark, not to the layout grid. */
+.lens {
+  position: relative;
+  isolation: isolate;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--lens-size);
+  height: var(--lens-size);
+  border-radius: 50%;
+  background: var(--control);
+  box-shadow: var(--control-shadow);
+  --band-height: 40%;
+}
+.meter { display: flex; align-items: center; gap: 3px; height: 24px; }
 .meter i {
   width: 3px;
   height: 24px;
@@ -57,20 +97,45 @@ main {
   white-space: pre;
   font-size: 14px;
 }
-/* Newest words stay visible: a line that is too long is anchored right and fades out on the left. */
-.line.overflow {
-  justify-content: flex-end;
+/* Newest words stay visible: a line that is too long is anchored right and starts with a leading
+   ellipsis and a whole word (overlay.js drops the words cut by the left edge, leaving room for the
+   ellipsis). Only a single word longer than the whole line cannot be cut that way; it fades out on
+   the left instead. */
+.line.overflow { justify-content: flex-end; }
+.line.overflow:not(.cut) {
   -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 44px);
   mask-image: linear-gradient(90deg, transparent 0, #000 44px);
 }
+.ellipsis { display: none; flex: none; color: var(--text-2); }
+.line.cut .ellipsis { display: inline; }
 /* Recognised text is set slightly heavier than the words still being recognised. */
 #committed { font-weight: 500; }
 #interim { color: var(--text-2); }
+.untyped { display: none; }
 
-.state { flex: none; font-size: 12px; color: var(--text-2); white-space: nowrap; }
+/* The state as a small glass chip at the right end. */
+.state {
+  position: relative;
+  isolation: isolate;
+  flex: none;
+  max-width: 50%;
+  height: var(--chip-height);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-pill);
+  line-height: var(--chip-height);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  background: var(--chip);
+  box-shadow: var(--chip-shadow);
+  font-size: 12px;
+  --band-height: 30%;
+  color: var(--text-2);
+}
+.state:empty { display: none; }
 
-/* A dictation starts: the content rises into the pill. */
-body.enter .meter, body.enter .line, body.enter .state { animation: enter var(--normal) var(--ease-out); }
+/* A dictation starts: the content rises into the capsule. */
+body.enter .lens, body.enter .line, body.enter .state { animation: enter var(--normal) var(--ease-out); }
 
 /* Finishing: a short wave while the last sentence is transcribed, 5 runs, under 5 s in total. */
 body[data-phase="finishing"] .meter i { animation: wave var(--wave) ease-in-out 5; }
@@ -80,17 +145,36 @@ body[data-phase="finishing"] .meter i:nth-child(4) { animation-delay: calc(var(-
 body[data-phase="finishing"] .meter i:nth-child(5) { animation-delay: calc(var(--wave-step) * 4); }
 body[data-phase="done"] .meter i { background: var(--ok); }
 
-/* Errors get a taller window (set by the app) and wrap over up to four lines. */
-body[data-phase="error"] main { align-items: flex-start; padding-top: var(--space-4); }
+/* Errors get a taller window (set by the app); the capsule keeps its radius and becomes a rounded
+   slab. The message wraps over up to four lines, or three when the text that was not typed
+   follows on its own line, quieter and smaller, in up to two lines. */
+body[data-phase="error"] main { align-items: flex-start; background: var(--capsule-tall); }
 body[data-phase="error"] .meter i { background: var(--error); }
 body[data-phase="error"] .line {
+  display: block;
+  margin-top: 10px;
+  white-space: normal;
+  overflow-wrap: break-word;
+  line-height: 1.4;
+}
+body[data-phase="error"] #committed {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 4;
-  white-space: normal;
-  line-height: 1.35;
+  overflow: hidden;
+  font-weight: 500;
   color: var(--error);
 }
+body[data-phase="error"] .line.has-untyped #committed { -webkit-line-clamp: 3; }
+body[data-phase="error"] .untyped:not(:empty) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--text-2);
+}
+body[data-phase="error"] .state { margin-top: calc(var(--radius-bar-window) - var(--chip-height) / 2 - var(--space-2)); }
 
 /* Errors are also read out by screen readers through this otherwise invisible element. */
 .announce {

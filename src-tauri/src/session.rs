@@ -7,6 +7,7 @@ use tauri::{AppHandle, Manager};
 use tokio::sync::mpsc::{self, UnboundedReceiver};
 
 use crate::audio::{self, Capture};
+use crate::i18n;
 use crate::inject::{self, Stop, WindowId};
 use crate::overlay::{self, View};
 use crate::providers::{claude, codex, Event};
@@ -22,10 +23,13 @@ const TARGET_GRACE: Duration = Duration::from_secs(10);
 /// Characters of untyped text an error shows; with the message it stays within the four lines
 /// of the overlay's error view.
 const UNTYPED_TAIL: usize = 60;
-const TARGET_LOST: &str = "Zielfenster nicht mehr aktiv, bitte dort neu diktieren.";
-const ENTER_TARGET_LOST: &str = "Zielfenster nicht mehr aktiv, Enter wurde nicht gedrückt.";
-const WAITING_FOR_TARGET: &str = "Zurück ins Zielfenster wechseln";
-const PICK_TARGET: &str = "In das Zielfenster klicken";
+/// Message keys (i18n tables). The overlay translates the two notices itself, so they follow a
+/// language change while they are shown.
+const TARGET_LOST: &str = "typing.windowLost";
+const ENTER_TARGET_LOST: &str = "typing.enterSkipped";
+const BLOCKED: &str = "typing.blocked";
+const WAITING_FOR_TARGET: &str = "overlay.switchBack";
+const PICK_TARGET: &str = "overlay.pickTarget";
 
 /// Number of the latest session; a finished session only hides the overlay if no newer one started.
 static SESSION: AtomicU64 = AtomicU64::new(0);
@@ -102,7 +106,8 @@ fn start(app: AppHandle, target: Option<WindowId>) {
     });
     let mic_errors = event_tx.clone();
     let on_error = Box::new(move |message: String| {
-        let _ = mic_errors.send(Event::Error(format!("Mikrofon-Fehler: {message}")));
+        eprintln!("microphone stream failed: {message}");
+        let _ = mic_errors.send(Event::Error(i18n::text("mic.stopped")));
     });
     let capture = match audio::start(settings.microphone.as_deref(), audio_tx, on_level, on_error) {
         Ok(capture) => capture,
@@ -111,7 +116,7 @@ fn start(app: AppHandle, target: Option<WindowId>) {
                 app.clone(),
                 session,
                 provider,
-                Some(message),
+                Some((message, None)),
                 String::new(),
             ));
             return;
@@ -255,14 +260,14 @@ impl Output {
             Err(Stop::Blocked { typed }) => {
                 self.held.drain(..typed);
                 self.typing_blocked = true;
-                Err(inject::BLOCKED.to_owned())
+                Err(i18n::text(BLOCKED))
             }
         }
     }
 
     async fn press_enter(&mut self) -> Result<(), String> {
         let Some(target) = self.active_target() else {
-            return Err(ENTER_TARGET_LOST.to_owned());
+            return Err(i18n::text(ENTER_TARGET_LOST));
         };
         let dry_run = self.dry_run;
         let result = blocking(move || {
@@ -274,8 +279,8 @@ impl Output {
         })
         .await?;
         result.map_err(|stop| match stop {
-            Stop::Blocked { .. } => inject::BLOCKED.to_owned(),
-            Stop::TargetLost { .. } => ENTER_TARGET_LOST.to_owned(),
+            Stop::Blocked { .. } => i18n::text(BLOCKED),
+            Stop::TargetLost { .. } => i18n::text(ENTER_TARGET_LOST),
         })
     }
 
@@ -293,7 +298,7 @@ impl Output {
         }
     }
 
-    /// The overlay hint while text waits for its window.
+    /// The overlay hint (a message key) while text waits for its window.
     fn waiting_notice(&self) -> &'static str {
         if self.target.is_some() {
             WAITING_FOR_TARGET
@@ -307,10 +312,10 @@ impl Output {
         waiting.then(|| self.waiting_notice())
     }
 
-    /// The error text for the overlay, with the end of what was recognised but not typed.
-    fn describe(&self, message: String) -> String {
+    /// The line the overlay shows under an error: the end of what was recognised but not typed.
+    fn untyped_line(&self) -> Option<String> {
         if self.held.is_empty() {
-            return message;
+            return None;
         }
         let shown = tail(&self.held, UNTYPED_TAIL);
         let cut = if shown.len() < self.held.len() {
@@ -318,7 +323,10 @@ impl Output {
         } else {
             ""
         };
-        format!("{message} Nicht eingefügt: „{cut}{shown}“")
+        Some(i18n::text_with(
+            "typing.notTyped",
+            &[("text", &format!("{cut}{shown}"))],
+        ))
     }
 }
 
@@ -327,7 +335,10 @@ async fn blocking<T: Send + 'static>(
 ) -> Result<T, String> {
     tauri::async_runtime::spawn_blocking(job)
         .await
-        .map_err(|err| err.to_string())
+        .map_err(|err| {
+            eprintln!("typing task failed: {err}");
+            i18n::text("error.unexpected")
+        })
 }
 
 async fn consume(
@@ -377,7 +388,7 @@ async fn consume(
             Ok(Flush::Waiting) => {
                 show_waiting(&app, provider, &out);
                 if !out.wait_for_target(deadline).await {
-                    out.error.get_or_insert(TARGET_LOST.to_owned());
+                    out.error.get_or_insert(i18n::text(TARGET_LOST));
                     break;
                 }
             }
@@ -396,7 +407,10 @@ async fn consume(
             out.error = Some(message);
         }
     }
-    let error = out.error.take().map(|message| out.describe(message));
+    let error = out
+        .error
+        .take()
+        .map(|message| (message, out.untyped_line()));
     finish(
         app,
         session,
@@ -416,16 +430,20 @@ fn show_waiting(app: &AppHandle, provider: Provider, out: &Output) {
 }
 
 /// Ends the session, shows the result or the error briefly, then hides the overlay
-/// unless a new dictation has started in the meantime.
+/// unless a new dictation has started in the meantime. An error comes with the line of untyped
+/// text, if any.
 async fn finish(
     app: AppHandle,
     session: u64,
     provider: Provider,
-    error: Option<String>,
+    error: Option<(String, Option<String>)>,
     text: String,
 ) {
     let (view, linger) = match error {
-        Some(message) => (View::error(provider, message), Duration::from_millis(6_000)),
+        Some((message, untyped)) => (
+            View::error(provider, message, untyped),
+            Duration::from_millis(6_000),
+        ),
         None => (
             View::new("done", provider).with_text(text, String::new()),
             Duration::from_millis(700),
@@ -495,8 +513,9 @@ mod tests {
     fn long_untyped_text_is_shown_with_its_end() {
         let mut out = Output::new(None, true, true);
         out.add(&"a".repeat(UNTYPED_TAIL + 20));
-        let described = out.describe("Fehler.".to_owned());
-        assert!(described.starts_with("Fehler. Nicht eingefügt: „…a"));
+        let described = out.untyped_line().unwrap_or_default();
+        // Tests run in English: no test changes the app language.
+        assert!(described.starts_with("Not typed: \"…a"));
         assert_eq!(described.matches('a').count(), UNTYPED_TAIL);
     }
 
@@ -509,8 +528,9 @@ mod tests {
         assert_eq!(out.committed, "Hallo Welt. Zweiter Satz.");
         assert_eq!(out.held, "Hallo Welt. Zweiter Satz.");
         assert_eq!(
-            out.describe("Fehler.".to_owned()),
-            "Fehler. Nicht eingefügt: „Hallo Welt. Zweiter Satz.“"
+            out.untyped_line().as_deref(),
+            Some("Not typed: \"Hallo Welt. Zweiter Satz.\"")
         );
+        assert_eq!(Output::new(None, true, true).untyped_line(), None);
     }
 }

@@ -14,6 +14,7 @@ use tokio::sync::mpsc::{self, UnboundedSender};
 use super::{AudioRx, Event, EventTx};
 use crate::audio::TARGET_RATE;
 use crate::auth::{self, CodexAuth};
+use crate::i18n::{text, text_with};
 
 const ENDPOINT: &str = "https://chatgpt.com/backend-api/transcribe";
 const USER_AGENT: &str = "codex_cli_rs/0.1 (Windows)";
@@ -180,7 +181,10 @@ async fn transcribe(auth: Arc<CodexAuth>, samples: Vec<i16>) -> Result<String, S
     let file = Part::bytes(wav_bytes(&samples, TARGET_RATE))
         .file_name("audio.wav")
         .mime_str("audio/wav")
-        .map_err(|err| err.to_string())?;
+        .map_err(|err| {
+            eprintln!("Codex upload not built: {err}");
+            text("error.unexpected")
+        })?;
     let mut request = client()
         .post(ENDPOINT)
         .bearer_auth(&auth.access_token)
@@ -189,26 +193,26 @@ async fn transcribe(auth: Arc<CodexAuth>, samples: Vec<i16>) -> Result<String, S
     if let Some(account_id) = &auth.account_id {
         request = request.header("chatgpt-account-id", account_id);
     }
-    let response = request
-        .send()
-        .await
-        .map_err(|err| format!("Codex nicht erreichbar: {err}"))?;
+    let response = request.send().await.map_err(|err| {
+        eprintln!("Codex not reachable: {err}");
+        text("codex.unreachable")
+    })?;
     match response.status() {
         status if status.is_success() => {}
         StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
-            return Err(auth::CODEX_EXPIRED.to_owned())
+            return Err(text("auth.codex.rejected"))
         }
         status => {
-            return Err(format!(
-                "Codex-Transkription fehlgeschlagen (HTTP {})",
-                status.as_u16()
+            return Err(text_with(
+                "codex.httpError",
+                &[("status", &status.as_u16().to_string())],
             ))
         }
     }
-    let body: TranscribeResponse = response
-        .json()
-        .await
-        .map_err(|err| format!("Unerwartete Antwort von Codex: {err}"))?;
+    let body: TranscribeResponse = response.json().await.map_err(|err| {
+        eprintln!("unexpected Codex response: {err}");
+        text("codex.badResponse")
+    })?;
     Ok(body.text)
 }
 
@@ -238,7 +242,10 @@ pub async fn run(mut audio: AudioRx, events: EventTx) {
             let event = match job.await {
                 Ok(Ok(text)) => Event::Final(text),
                 Ok(Err(message)) => Event::Error(message),
-                Err(err) => Event::Error(format!("Transkription abgebrochen: {err}")),
+                Err(err) => {
+                    eprintln!("Codex request task failed: {err}");
+                    Event::Error(text("error.unexpected"))
+                }
             };
             let _ = ordered_events.send(event);
         }

@@ -1,4 +1,4 @@
-//! "Mit Windows starten": a value under HKCU\...\Run that points at this executable.
+//! "Start with Windows": a value under HKCU\...\Run that points at this executable.
 
 use std::ffi::OsString;
 use std::os::windows::ffi::OsStrExt;
@@ -7,6 +7,8 @@ use std::path::Path;
 use windows_sys::Win32::System::Registry::{
     RegDeleteKeyValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ,
 };
+
+use crate::i18n::{text, text_with};
 
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const VALUE_NAME: &str = "Transcribber";
@@ -30,8 +32,10 @@ pub fn apply(enabled: bool) -> Result<(), String> {
     let key = wide(RUN_KEY);
     let name = wide(VALUE_NAME);
     let status = if enabled {
-        let exe =
-            std::env::current_exe().map_err(|err| format!("Programmpfad unbekannt: {err}"))?;
+        let exe = std::env::current_exe().map_err(|err| {
+            eprintln!("executable path unknown: {err}");
+            failed()
+        })?;
         let data = wide(command_line(&exe));
         // SAFETY: all pointers come from live, NUL-terminated UTF-16 buffers; the size is in bytes.
         unsafe {
@@ -54,10 +58,13 @@ pub fn apply(enabled: bool) -> Result<(), String> {
     if status == ERROR_SUCCESS {
         Ok(())
     } else {
-        Err(format!(
-            "Autostart konnte nicht geändert werden (Windows-Fehler {status})"
-        ))
+        eprintln!("Run entry not changed, Windows error {status}");
+        Err(failed())
     }
+}
+
+fn failed() -> String {
+    text_with("autostart.failed", &[("option", &text("autostart.label"))])
 }
 
 #[cfg(test)]

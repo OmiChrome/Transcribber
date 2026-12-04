@@ -7,13 +7,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::Serialize;
 use serde_json::Value;
 
-const CLAUDE_EXPIRED: &str =
-    "Claude-Anmeldung abgelaufen. Claude Code einmal öffnen, dann wird das Token erneuert.";
-pub const CODEX_EXPIRED: &str =
-    "Codex-Anmeldung abgelaufen oder ungültig. Codex einmal öffnen bzw. \"codex login\" ausführen.";
+use crate::i18n::text;
 /// Treat a token as expired a minute early so a session does not fail half way.
 const EXPIRY_MARGIN_MS: u64 = 60_000;
 
+/// The sign-in state of one route for the settings window. `detail` is a short neutral word when
+/// signed in, otherwise what is wrong and what to do.
 #[derive(Debug, Serialize)]
 pub struct RouteStatus {
     pub ok: bool,
@@ -24,7 +23,6 @@ pub struct RouteStatus {
 pub struct ClaudeToken {
     pub access_token: String,
     pub expires_at_ms: u64,
-    pub plan: Option<String>,
 }
 
 pub struct CodexAuth {
@@ -35,7 +33,7 @@ pub struct CodexAuth {
 fn home() -> Result<PathBuf, String> {
     std::env::var_os("USERPROFILE")
         .map(PathBuf::from)
-        .ok_or_else(|| "Benutzerordner nicht gefunden".to_owned())
+        .ok_or_else(|| text("auth.userFolderMissing"))
 }
 
 fn claude_credentials_path() -> Result<PathBuf, String> {
@@ -52,9 +50,10 @@ fn codex_auth_path() -> Result<PathBuf, String> {
     }
 }
 
-fn read_json(path: &Path, missing: &str) -> Result<Value, String> {
-    let text = std::fs::read_to_string(path).map_err(|_| missing.to_owned())?;
-    serde_json::from_str(&text).map_err(|_| format!("{} ist nicht lesbar", path.display()))
+/// Reads a sign-in file; `missing` and `unreadable` are the message keys for the two failures.
+fn read_json(path: &Path, missing: &str, unreadable: &str) -> Result<Value, String> {
+    let content = std::fs::read_to_string(path).map_err(|_| text(missing))?;
+    serde_json::from_str(&content).map_err(|_| text(unreadable))
 }
 
 fn now_ms() -> u64 {
@@ -67,25 +66,20 @@ fn now_ms() -> u64 {
 fn parse_claude(json: &Value) -> Result<ClaudeToken, String> {
     let oauth = json
         .get("claudeAiOauth")
-        .ok_or("Kein Claude.ai-Login gefunden (claude starten und /login ausführen)")?;
+        .ok_or_else(|| text("auth.claude.signedOut"))?;
     let access_token = oauth
         .get("accessToken")
         .and_then(Value::as_str)
         .filter(|token| !token.is_empty())
-        .ok_or("Claude-Token fehlt (claude starten und /login ausführen)")?
+        .ok_or_else(|| text("auth.claude.signedOut"))?
         .to_owned();
     let expires_at_ms = oauth
         .get("expiresAt")
         .and_then(|value| value.as_u64().or_else(|| value.as_f64().map(|f| f as u64)))
         .unwrap_or(0);
-    let plan = oauth
-        .get("subscriptionType")
-        .and_then(Value::as_str)
-        .map(str::to_owned);
     Ok(ClaudeToken {
         access_token,
         expires_at_ms,
-        plan,
     })
 }
 
@@ -93,12 +87,12 @@ fn parse_codex(json: &Value) -> Result<CodexAuth, String> {
     let tokens = json
         .get("tokens")
         .filter(|tokens| tokens.is_object())
-        .ok_or("Codex ist nicht mit ChatGPT angemeldet (\"codex login\")")?;
+        .ok_or_else(|| text("auth.codex.notChatgpt"))?;
     let access_token = tokens
         .get("access_token")
         .and_then(Value::as_str)
         .filter(|token| !token.is_empty())
-        .ok_or("Codex-Token fehlt (\"codex login\")")?
+        .ok_or_else(|| text("auth.codex.signedOut"))?
         .to_owned();
     let account_id = tokens
         .get("account_id")
@@ -113,7 +107,8 @@ fn parse_codex(json: &Value) -> Result<CodexAuth, String> {
 fn claude_token_info() -> Result<ClaudeToken, String> {
     let json = read_json(
         &claude_credentials_path()?,
-        "Nicht bei Claude Code angemeldet (claude starten und /login ausführen)",
+        "auth.claude.signedOut",
+        "auth.claude.unreadable",
     )?;
     parse_claude(&json)
 }
@@ -126,7 +121,7 @@ fn is_fresh(token: &ClaudeToken, now: u64) -> bool {
 pub fn claude_token() -> Result<String, String> {
     let token = claude_token_info()?;
     if !is_fresh(&token, now_ms()) {
-        return Err(CLAUDE_EXPIRED.to_owned());
+        return Err(text("auth.claude.expired"));
     }
     Ok(token.access_token)
 }
@@ -134,32 +129,22 @@ pub fn claude_token() -> Result<String, String> {
 pub fn codex_auth() -> Result<CodexAuth, String> {
     let json = read_json(
         &codex_auth_path()?,
-        "Nicht bei Codex angemeldet (\"codex login\")",
+        "auth.codex.signedOut",
+        "auth.codex.unreadable",
     )?;
     parse_codex(&json)
 }
 
 pub fn claude_status() -> RouteStatus {
     match claude_token_info() {
-        Ok(token) if is_fresh(&token, now_ms()) => {
-            let minutes = (token.expires_at_ms - now_ms()) / 60_000;
-            let remaining = if minutes >= 120 {
-                format!("{} h", minutes / 60)
-            } else {
-                format!("{minutes} min")
-            };
-            let plan = token
-                .plan
-                .map(|plan| format!(" ({plan})"))
-                .unwrap_or_default();
-            RouteStatus {
-                ok: true,
-                detail: format!("Angemeldet{plan} · Token noch {remaining} gültig"),
-            }
-        }
+        // Signed in needs no action, so it gets one neutral word (spec D2).
+        Ok(token) if is_fresh(&token, now_ms()) => RouteStatus {
+            ok: true,
+            detail: text("auth.signedIn"),
+        },
         Ok(_) => RouteStatus {
             ok: false,
-            detail: CLAUDE_EXPIRED.to_owned(),
+            detail: text("auth.claude.expired"),
         },
         Err(detail) => RouteStatus { ok: false, detail },
     }
@@ -169,7 +154,7 @@ pub fn codex_status() -> RouteStatus {
     match codex_auth() {
         Ok(_) => RouteStatus {
             ok: true,
-            detail: "Angemeldet über ChatGPT".to_owned(),
+            detail: text("auth.signedIn"),
         },
         Err(detail) => RouteStatus { ok: false, detail },
     }
@@ -185,7 +170,6 @@ mod tests {
         let token = parse_claude(&json!({"claudeAiOauth": {"accessToken": "abc", "expiresAt": 5_000_000u64, "subscriptionType": "max"}})).unwrap();
         assert_eq!(token.access_token, "abc");
         assert_eq!(token.expires_at_ms, 5_000_000);
-        assert_eq!(token.plan.as_deref(), Some("max"));
         assert!(is_fresh(&token, 1_000_000));
         assert!(!is_fresh(&token, 4_990_000));
     }
