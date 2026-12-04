@@ -36,10 +36,8 @@ mod live_tests {
             .position(|w| w == b"data")
             .expect("no data chunk")
             + 8;
-        bytes[data..]
-            .chunks_exact(2)
-            .map(|b| i16::from_le_bytes([b[0], b[1]]))
-            .collect()
+        let (pairs, _) = bytes[data..].as_chunks::<2>();
+        pairs.iter().map(|&pair| i16::from_le_bytes(pair)).collect()
     }
 
     /// Feeds the file at 5x real time, then closes the audio channel like a stopped recording.

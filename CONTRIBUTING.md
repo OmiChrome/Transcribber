@@ -10,16 +10,16 @@ Before you open a pull request, run these in `src-tauri`:
 
 ```powershell
 cargo fmt --check
-cargo clippy --all-targets -- -D warnings
-cargo test
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
 ```
 
-CI runs the same three commands on every push and pull request.
+CI runs the same three commands on every push to `main` and on every pull request.
 
 ## Rules for changes
 
 - A new or changed behaviour gets a test that fails for the right reason before the change and passes after it. A bug fix starts with a test that reproduces the bug.
-- Tests never call the real services. They use stored, anonymised sample responses. The live tests (`cargo test -- --ignored live_`) only run by hand.
+- Tests never call the real services. They work with sample data written into the tests. The live tests (`cargo test -- --ignored live_`) only run by hand.
 - Never commit tokens, sign-in files, `.env` files, recordings or transcripts of real people.
 - Code, comments and identifiers are in English. The interface is in German, so new interface text is German too.
 - Add a new dependency only for a reason, and give that reason in the pull request.

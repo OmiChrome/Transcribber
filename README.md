@@ -111,6 +111,8 @@ cargo run -- --dry-run         # debug build: runs everything, but never types a
 cargo build --release          # target\release\transcribber.exe
 ```
 
+To build the installer, run `npx @tauri-apps/cli@2 build` in the repository root. It ends up in `src-tauri\target\release\bundle\nsis`.
+
 Only one copy of Transcribber runs at a time. Quit the installed copy from its tray menu before you start a build, otherwise the build only opens the settings of the installed copy. A release build also points the autostart entry at itself when it starts; debug builds never touch it.
 
 The live tests call both real services with a recording you provide (16 kHz, mono, 16-bit WAV):
@@ -124,7 +126,7 @@ There is no npm step for the app itself. The interface is plain HTML, CSS and Ja
 
 ### Making a release
 
-Raise `version` in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, commit, and push a tag with the same version:
+Raise `version` in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, run `cargo build` in `src-tauri` so that `Cargo.lock` picks up the new version, commit all three files, and push a tag with the same version:
 
 ```powershell
 git tag v<version>

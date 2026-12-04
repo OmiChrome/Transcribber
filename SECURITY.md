@@ -15,6 +15,6 @@ Say which version you used, what an attacker could do and how to reproduce it. N
 Transcribber reads the sign-in tokens of Claude Code and the Codex CLI, sends audio to Anthropic or OpenAI, and types into other windows. These are security problems, for example:
 
 - a token is written to disk, logged, or sent anywhere other than the service it belongs to
-- text is typed into a window other than the one the dictation started in
+- text is typed into a window the dictation does not belong to: the window that was active when you pressed the hotkey or, for a dictation started from the tray menu, the first window you switch to
 - another program or a web page can start a dictation or make Transcribber type
 - the installer or the autostart entry can be used to run other code

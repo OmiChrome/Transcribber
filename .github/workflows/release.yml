@@ -24,12 +24,13 @@ jobs:
           persist-credentials: false
 
       - name: Check that the tag matches the app version
-        if: github.ref_type == 'tag'
+        if: github.event_name == 'push'
         shell: pwsh
         run: |
-          $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
-          if ("v$version" -ne $env:GITHUB_REF_NAME) {
-            throw "Tag $env:GITHUB_REF_NAME does not match version $version in src-tauri/tauri.conf.json"
+          $conf = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $cargo = (Select-String -Path src-tauri/Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          if ("v$conf" -ne $env:GITHUB_REF_NAME -or $cargo -ne $conf) {
+            throw "Tag $env:GITHUB_REF_NAME, tauri.conf.json ($conf) and Cargo.toml ($cargo) must name the same version"
           }
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -41,8 +42,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
-          releaseName: ${{ github.ref_type == 'tag' && format('Transcribber {0}', github.ref_name) || '' }}
+          tagName: ${{ github.event_name == 'push' && github.ref_name || '' }}
+          releaseName: ${{ github.event_name == 'push' && format('Transcribber {0}', github.ref_name) || '' }}
           releaseBody: >-
             To install, download the setup exe below and run it. SHA256SUMS.txt holds its
             checksum. The README explains sign-in and use.
@@ -67,14 +68,14 @@ jobs:
           subject-path: ${{ steps.sums.outputs.setup }}
 
       - name: Add SHA256SUMS.txt to the draft release
-        if: github.ref_type == 'tag'
+        if: github.event_name == 'push'
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release upload $env:GITHUB_REF_NAME "${{ steps.sums.outputs.sums }}" --repo $env:GITHUB_REPOSITORY --clobber
 
       - name: Keep the files as a workflow artifact
-        if: github.ref_type != 'tag'
+        if: github.event_name != 'push'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: installer
