@@ -73,6 +73,7 @@
   "mic.stopped": "Mikrofon ausgefallen. Verbindung prüfen und erneut versuchen.",
   "dictationLanguage.label": "Diktiersprache",
   "dictationLanguage.hint": "Nur für Claude Code",
+  "dictationLanguage.hintCodex": "Wird von Codex nicht genutzt",
   "dictationLanguage.unknown": "Unbekannte Diktiersprache „{code}“. Eine aus der Liste wählen.",
   "dictationLanguage.de": "Deutsch",
   "dictationLanguage.en": "Englisch",

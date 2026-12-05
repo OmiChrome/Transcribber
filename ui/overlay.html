@@ -6,11 +6,17 @@
   <link rel="stylesheet" href="tokens.css">
   <link rel="stylesheet" href="overlay.css">
 </head>
-<body data-phase="idle">
-  <main>
-    <div class="lens" aria-hidden="true"><div class="meter"><i></i><i></i><i></i><i></i><i></i></div></div>
-    <p class="line" id="line"><span class="ellipsis" id="ellipsis" aria-hidden="true">… </span><span id="committed"></span><span id="interim"></span><span class="untyped" id="untyped"></span></p>
-    <span class="state" id="state" role="status"></span>
+<body data-phase="idle" data-route="claude">
+  <!-- The window is a transparent stage that takes no clicks; only the pill is drawn. -->
+  <main class="stage">
+    <div class="pill" id="pill">
+      <div class="bars" id="bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="text" id="text">
+        <p class="line" id="line"><span class="ellipsis" id="ellipsis" aria-hidden="true">… </span><span id="committed"></span><span id="interim"></span></p>
+        <p class="untyped" id="untyped"></p>
+      </div>
+      <span class="state" id="state" role="status"></span>
+    </div>
     <p class="announce" id="announce" role="alert"></p>
   </main>
   <script src="i18n.js"></script>

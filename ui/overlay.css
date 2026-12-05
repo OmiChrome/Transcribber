@@ -1,180 +1,186 @@
-/* The dictation bar in Live glass: one glass capsule. The window is DWM blur (it stays on while the
-   window is not active; the bar never is), clipped to the capsule by overlay.rs. The capsule is
-   clear at the rim and shaded only across the text band. Tokens: tokens.css. */
+/* The dictation pill in the look of Wispr Flow's pill (DESIGN.md, "Dictation pill"): a near-black
+   capsule with a light cream rim and white rounded bars that follow the voice; live text sits
+   beside the bars on the dark surface, as in Superwhisper's window. The window is a transparent,
+   click-through stage (overlay.rs); the pill sits at its bottom centre and widens smoothly
+   (overlay.js sets its width). Tokens: tokens.css. */
 :root { font-family: var(--font-text); }
 
-html { height: 100%; background: transparent; }
+/* The rim's turning highlight while finishing. */
+@property --rim-angle { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+
+html, body { height: 100%; margin: 0; background: transparent; }
 
 body {
-  margin: 0;
-  height: 100%;
   overflow: hidden;
-  color: var(--text);
-  text-shadow: var(--halo);
+  color: var(--pill-text);
   user-select: none;
   -webkit-user-select: none;
 }
 
-/* The capsule fills the window. Concentric: the lens and the state chip sit as far from the edge
-   as their own radius is smaller than the capsule's. */
-main {
-  position: relative;
+.stage {
   box-sizing: border-box;
   height: 100%;
-  overflow: hidden;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: var(--pill-shadow-room);
+}
+
+.pill {
+  position: relative;
+  box-sizing: border-box;
+  flex: none;
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  padding: var(--space-2) calc(var(--radius-bar-window) - var(--chip-height) / 2) var(--space-2) var(--space-2);
-  border-radius: var(--radius-bar-window);
-  background: var(--capsule);
-  box-shadow: var(--thick);
+  height: var(--pill-height);
+  max-width: var(--pill-max-width);
+  padding: 0 var(--pill-pad);
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--pill-fill);
+  box-shadow: inset 0 0 0 var(--pill-rim-width) var(--pill-rim), var(--pill-shadow);
+  transition: width var(--pill-widen) var(--ease-out);
 }
+body[data-phase="idle"] .pill { visibility: hidden; }
 
-/* The capsule's light: a bright band along the upper edge (above the text) and the rim ring, bright
-   on top, faint at the sides, brighter again at the bottom. The lens and the state chip are glass
-   objects with the same light. */
-main::before,
-main::after,
-.lens::before,
-.lens::after,
-.state::before,
-.state::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-}
-main::before,
-.lens::before,
-.state::before {
-  z-index: -1;
-  background: linear-gradient(180deg, var(--band), rgba(255, 255, 255, 0) var(--band-height, 9px));
-}
-main::after,
-.lens::after,
-.state::after {
-  z-index: 2;
-  padding: 1px;
-  background: linear-gradient(180deg, var(--rim-top), var(--rim-side) 38%, var(--rim-side) 70%, var(--rim-low));
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-}
-.lens::after, .state::after { z-index: -1; }
-main { isolation: isolate; }
-
-/* The five-bar mark in a glass lens. The bar spacing belongs to the mark, not to the layout grid. */
-.lens {
-  position: relative;
-  isolation: isolate;
+/* The level bars: white rounded bars of the same width, centred; overlay.js sets each height. */
+.bars {
   flex: none;
-  display: grid;
-  place-items: center;
-  width: var(--lens-size);
-  height: var(--lens-size);
-  border-radius: 50%;
-  background: var(--control);
-  box-shadow: var(--control-shadow);
-  --band-height: 40%;
+  display: flex;
+  align-items: center;
+  gap: var(--pill-bar-gap);
+  height: var(--pill-bar-max);
 }
-.meter { display: flex; align-items: center; gap: 3px; height: 24px; }
-.meter i {
-  width: 3px;
-  height: 24px;
-  border-radius: var(--radius-bar);
-  background: var(--accent);
-  transform: scaleY(0.14);
+.bars i {
+  display: block;
+  width: var(--pill-bar-width);
+  height: var(--pill-bar-min);
+  border-radius: var(--radius-pill);
+  background: var(--pill-bar);
 }
 
+.text { flex: none; min-width: 0; display: flex; flex-direction: column; }
+.text:has(#committed:empty):has(#interim:empty) { display: none; }
 .line {
-  flex: 1;
-  min-width: 0;
   margin: 0;
   display: flex;
   overflow: hidden;
   white-space: pre;
   font-size: 14px;
+  line-height: 20px;
 }
-/* Newest words stay visible: a line that is too long is anchored right and starts with a leading
-   ellipsis and a whole word (overlay.js drops the words cut by the left edge, leaving room for the
-   ellipsis). Only a single word longer than the whole line cannot be cut that way; it fades out on
-   the left instead. */
+.line > span { flex: none; }
+/* Newest words stay visible: a line too long for the pill is anchored right and starts with a
+   leading ellipsis and a whole word (overlay.js drops the words cut by the left edge). Only a
+   single word longer than the whole line cannot be cut that way; it fades out on the left. */
 .line.overflow { justify-content: flex-end; }
+.line.overflow.cut { justify-content: flex-start; }
 .line.overflow:not(.cut) {
-  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 44px);
-  mask-image: linear-gradient(90deg, transparent 0, #000 44px);
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 36px);
+  mask-image: linear-gradient(90deg, transparent 0, #000 36px);
 }
-.ellipsis { display: none; flex: none; color: var(--text-2); }
-.line.cut .ellipsis { display: inline; }
-/* Recognised text is set slightly heavier than the words still being recognised. */
+.ellipsis { display: none; color: var(--pill-text-2); }
+.line.overflow .ellipsis { display: inline; }
+.line.overflow:not(.cut) .ellipsis { visibility: hidden; }
 #committed { font-weight: 500; }
-#interim { color: var(--text-2); }
-.untyped { display: none; }
+#interim { color: var(--pill-text-2); }
+.untyped { display: none; margin: 0; }
 
-/* The state as a small glass chip at the right end. */
+/* The state at the right end: shown for finishing, done, a notice and errors; while listening it
+   is only read out (the bars say it). */
 .state {
-  position: relative;
-  isolation: isolate;
   flex: none;
-  max-width: 50%;
-  height: var(--chip-height);
-  padding: 0 var(--space-3);
-  border-radius: var(--radius-pill);
-  line-height: var(--chip-height);
+  max-width: 220px;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  background: var(--chip);
-  box-shadow: var(--chip-shadow);
-  font-size: 12px;
-  --band-height: 30%;
-  color: var(--text-2);
+  font-size: 12.5px;
+  color: var(--pill-text-2);
 }
 .state:empty { display: none; }
-
-/* A dictation starts: the content rises into the capsule. */
-body.enter .lens, body.enter .line, body.enter .state { animation: enter var(--normal) var(--ease-out); }
-
-/* Finishing: a short wave while the last sentence is transcribed, 5 runs, under 5 s in total. */
-body[data-phase="finishing"] .meter i { animation: wave var(--wave) ease-in-out 5; }
-body[data-phase="finishing"] .meter i:nth-child(2) { animation-delay: var(--wave-step); }
-body[data-phase="finishing"] .meter i:nth-child(3) { animation-delay: calc(var(--wave-step) * 2); }
-body[data-phase="finishing"] .meter i:nth-child(4) { animation-delay: calc(var(--wave-step) * 3); }
-body[data-phase="finishing"] .meter i:nth-child(5) { animation-delay: calc(var(--wave-step) * 4); }
-body[data-phase="done"] .meter i { background: var(--ok); }
-
-/* Errors get a taller window (set by the app); the capsule keeps its radius and becomes a rounded
-   slab. The message wraps over up to four lines, or three when the text that was not typed
-   follows on its own line, quieter and smaller, in up to two lines. */
-body[data-phase="error"] main { align-items: flex-start; background: var(--capsule-tall); }
-body[data-phase="error"] .meter i { background: var(--error); }
-body[data-phase="error"] .line {
-  display: block;
-  margin-top: 10px;
-  white-space: normal;
-  overflow-wrap: break-word;
-  line-height: 1.4;
+body[data-phase="listening"] .state:not(.notice) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
-body[data-phase="error"] #committed {
+.state.notice { color: var(--pill-text); }
+
+/* A dictation starts: the pill rises in. */
+body.enter .pill { animation: pill-in 200ms var(--ease-out); }
+
+/* Finishing: the rim takes the route colour with a turning highlight (Wispr Flow's "Cleaning up"),
+   and the bars breathe in a slow wave. Both stop after a few turns; the coloured rim stays. */
+body[data-phase="finishing"] .pill::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: var(--pill-rim-width);
+  background:
+    conic-gradient(from var(--rim-angle), var(--route-rim-bright) 0deg, transparent 90deg, transparent 180deg, var(--route-rim-bright) 260deg, var(--route-rim-bright) 360deg),
+    var(--route-rim);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  animation: rim-turn var(--pill-rim-turn) linear 6;
+  pointer-events: none;
+}
+body[data-route="claude"] { --route-rim: var(--claude-rim); --route-rim-bright: var(--claude-rim-bright); }
+body[data-route="codex"] { --route-rim: var(--codex-rim); --route-rim-bright: var(--codex-rim-bright); }
+body[data-phase="finishing"] .bars i { animation: breathe 900ms ease-in-out 6; }
+body[data-phase="finishing"] .bars i:nth-child(2n) { animation-delay: 90ms; }
+body[data-phase="finishing"] .bars i:nth-child(3n) { animation-delay: 180ms; }
+
+/* Done: the bars rest and a small check mark (drawn, not a glyph) sits before the label. */
+body[data-phase="done"] .state { color: var(--pill-text); }
+body[data-phase="done"] .state::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 4px;
+  margin: 0 7px 3px 1px;
+  border-left: 1.75px solid var(--ok);
+  border-bottom: 1.75px solid var(--ok);
+  transform: rotate(-45deg);
+}
+
+/* Errors: the pill becomes a rounded slab with the message (up to four lines, or three when the
+   untyped text follows on its own lines, quieter and smaller, up to two). */
+body[data-phase="error"] .pill {
+  height: auto;
+  max-height: var(--pill-error-max-height);
+  align-items: flex-start;
+  padding: var(--space-3) var(--pill-pad);
+  border-radius: var(--pill-radius-error);
+}
+body[data-phase="error"] .bars { margin-top: var(--space-half); }
+body[data-phase="error"] .bars i { background: var(--pill-error); }
+body[data-phase="error"] .text { flex: 1 1 auto; display: flex; gap: var(--space-1); }
+body[data-phase="error"] .line {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 4;
-  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: break-word;
+  line-height: 1.4;
+  color: var(--pill-error);
   font-weight: 500;
-  color: var(--error);
 }
-body[data-phase="error"] .line.has-untyped #committed { -webkit-line-clamp: 3; }
+body[data-phase="error"] .text.has-untyped .line { -webkit-line-clamp: 3; }
 body[data-phase="error"] .untyped:not(:empty) {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
+  overflow-wrap: break-word;
   font-size: 12px;
-  color: var(--text-2);
+  line-height: 1.4;
+  color: var(--pill-text-2);
 }
-body[data-phase="error"] .state { margin-top: calc(var(--radius-bar-window) - var(--chip-height) / 2 - var(--space-2)); }
+body[data-phase="error"] .state { line-height: 20px; }
 
 /* Errors are also read out by screen readers through this otherwise invisible element. */
 .announce {
@@ -186,11 +192,13 @@ body[data-phase="error"] .state { margin-top: calc(var(--radius-bar-window) - va
   white-space: nowrap;
 }
 
-@keyframes enter {
-  from { opacity: 0; transform: translateY(6px); }
+@keyframes pill-in {
+  from { opacity: 0; transform: translateY(6px) scale(0.94); }
 }
-
-@keyframes wave {
-  0%, 100% { transform: scaleY(0.14); }
-  50% { transform: scaleY(0.55); }
+@keyframes rim-turn {
+  to { --rim-angle: 360deg; }
+}
+@keyframes breathe {
+  0%, 100% { transform: scaleY(1); }
+  50% { transform: scaleY(2.4); }
 }

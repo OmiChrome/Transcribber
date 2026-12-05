@@ -104,8 +104,8 @@ Terminal; fertige Sätze erscheinen schon während des Sprechens.
 - **Plattform und Vertrieb:** Windows, keine Veröffentlichung. Ein Installer ist
   nicht konfiguriert (`"bundle": { "active": false }` in
   `src-tauri/tauri.conf.json`); genutzt wird die Programmdatei aus dem
-  Release-Build. Unterstützt wird nur Windows 11, weil der Mica-Effekt des Fensters
-  Windows 11 voraussetzt. *(Vorschlag)*
+  Release-Build. Unterstützt wird nur Windows 11, weil die abgerundeten Fensterecken
+  Windows 11 voraussetzen. *(Vorschlag)*
 - **Sprachen:** Die Oberfläche ist deutsch. *(Vorschlag)* Die Diktiersprache ist
   einstellbar; [OFFEN: Standard-Diktiersprache, vorgeschlagen Deutsch].
 - **Netz:** Beide Transkriptionsrouten brauchen eine Internetverbindung. Im
@@ -168,9 +168,9 @@ Ausweichlösung, die ihren Zweck aushebelt.
 - **Oberfläche:** Auf die Frage nach Tauri 2, egui oder Slint antwortete der
   Projektverantwortliche: „es soll so klein und schnell wie moglich sein und geil
   aussehen“. Daraus gewählt: Tauri 2 mit reinem HTML, CSS und JavaScript ohne
-  Frontend-Framework und ohne npm-Build-Schritt, WebView2 aus dem System, Mica-Effekt
-  von Windows 11 und eigene Titelleiste. Die Oberflächendateien liegen in `ui/`.
-  *(Vorschlag)*
+  Frontend-Framework und ohne npm-Build-Schritt, WebView2 aus dem System, deckendes
+  Fenster ohne Unschärfe des Systems und eigene Titelleiste. Die Oberflächendateien
+  liegen in `ui/`. *(Vorschlag)*
 - **Bedienung:** Symbol im Infobereich, ein Einstellungsfenster, das bei Bedarf
   aufgeht, und ein Overlay während des Diktats, wie im Wortlaut der Produktvision.
   Overlay-Position: „Unten mittig“ (03.12.2026); laut Beschreibung der gewählten
@@ -317,27 +317,52 @@ entscheiden].
 
 ## Gestaltung
 
-Im Wortlaut des Projektverantwortlichen am 03.12.2026: „in dem geil aussehenden
-modernen Menü. Dann soll so ein bisschen liquidless sein, diese Anwendung.“ und
-„Dann ist noch wichtig, wir möchten bei der Anwendung, oder hol dir mal das Repo oder
-schau es dir an, anti-slop, ist ein GitHub-Repo. Das ist genauso etwas, was wir
-nämlich nicht haben möchten beim Aussehen der Anwendung.“
+Im Wortlaut des Projektverantwortlichen am 05.12.2026 (diktiert und maschinell
+transkribiert; „Cloud“ steht für Claude, „Whisper Flow“ für Wispr Flow):
 
-„liquidless“ ist als „Liquid Glass“ verstanden, also durchscheinende, gläserne
-Flächen. Die Aussage zu anti-slop ist so verstanden, dass die App nicht wie die
-generischen KI-Oberflächen aussehen darf, die das Repository herausfiltert. Daraus
-folgen diese Regeln *(Vorschlag)*:
+> „So, wir möchten jetzt mal das UI upgraden, und zwar gefällt uns dieses Liquid Glass
+> Design nicht. Das kann gerne nochmal ganz weg und ganz mit meinem Design hier oder
+> mit dem Design-Style, den ich dir jetzt mitgebe, ausgetauscht werden.“
 
-- **Flächen:** Einstellungsfenster mit Mica-Hintergrund und eigener Titelleiste,
-  Overlay als Glas-Pille; dunkle Grafitflächen und genau eine warme Akzentfarbe.
+> „https://www.figma.com/@hijrat Sowas hierbei möchten wir
+> auch diesen Farbwechsel haben, dass wenn man jetzt zum Beispiel Cloud nimmt, dass
+> alles orange wird, wenn man. ChatGPT nimmt das alles so leicht grün wird auch wie bei
+> ihm im Video und auch mit diesen ganzen Mikroanimationen.“
+
+> „Ja, aber bei der Sprechblase, die quasi unten auftaucht, schau dir mal so Sachen an
+> wie Super Whisper, Whisper Flow, Loom Voice, die Sachen, sowas. Und copy das einfach
+> vom Aussehen. Diese Pille, die dort ist. Aber ansonsten, ja, bau das so.“
+
+Damit ist die frühere Vorgabe abgelöst, die App solle „so ein bisschen liquidless“
+sein (03.12.2026, als „Liquid Glass“ verstanden). Weiter gilt der Wortlaut vom
+03.12.2026 zu anti-slop: „Das ist genauso etwas, was wir nämlich nicht haben möchten
+beim Aussehen der Anwendung.“ Die App darf also nicht wie die generischen
+KI-Oberflächen aussehen, die das Repository herausfiltert. Daraus folgen diese Regeln
+*(Vorschlag)*:
+
+- **Flächen:** Das Einstellungsfenster ist deckendes dunkles Grafit mit eigener
+  Titelleiste, ohne Unschärfe des Systems (kein Mica, kein Acryl) und ohne
+  Glas-Optik. Vorbild ist der Umschalter aus Hijrats Figma-Riff (siehe unten).
+- **Routenfarbe:** Das ganze Fenster nimmt die Farbe der gewählten Route an,
+  Claude Code orange, Codex grün; Verlauf, Schalter, Fokusring und Logo wechseln mit
+  einer kurzen Überblendung. Die Route wählt ein Segment-Umschalter mit gleitender
+  weißer Pille.
+- **Diktier-Pille:** Das Overlay ist eine kleine, fast schwarze Kapsel mit hellem Rand
+  und weißen Balken, die auf das Mikrofon reagieren, im Stil der Pille von Wispr Flow;
+  der Live-Text steht hell daneben. Die Routenfarbe zeigt sich dort nur beim
+  Abschließen.
+- **Bewegung:** Kleine Animationen wie im Vorbild (gleitende Pille, federnde
+  Schalter, nacheinander erscheinende Abschnitte). Ist unter Windows „Animationen
+  reduzieren“ eingeschaltet, bewegt sich nichts.
 - **Schrift:** Systemschrift Segoe UI Variable; keine mitgelieferten Webfonts.
 - **Ausgeschlossen:** lila Verläufe, die Schrift Inter, Emojis als Symbole und
   generische Kartenraster.
 - **Werte an einer Stelle:** Farben, Abstände, Radien und Zeiten liegen als
   CSS-Variablen an einer Stelle in `ui/` und werden nur von dort verwendet.
-- **Dunkel:** Das Einstellungsfenster ist dunkel (`"theme": "Dark"` in
-  `src-tauri/tauri.conf.json`), das Overlay ebenso; ein heller Modus ist nicht
+- **Dunkel:** Einstellungsfenster und Overlay sind dunkel; ein heller Modus ist nicht
   vorgesehen.
+
+Die Einzelheiten (Farbwerte, Zeiten, Kontraste) stehen in `DESIGN.md`.
 
 ### Grundlage und Einordnung
 
@@ -348,6 +373,13 @@ code.“, gelesen über die GitHub-Schnittstelle. Es enthält Regeln und Skills 
 Oberflächen, Texte und Code. Die vier Ausschlüsse oben hat der bauende Agent
 formuliert; dass sie wörtlich so im Repository stehen, ist nicht geprüft. Sie sind
 Projektfestlegung, keine behauptete Vorschrift des Repositorys.
+
+Geprüft am 05.12.2026: Hijrats Riff „Figma · Claude · ChatGPT“ auf
+[figma.com/@hijrat](https://www.figma.com/@hijrat), Bild für
+Bild ausgewertet, dazu die Pille von [Wispr Flow](https://wisprflow.ai) und das
+Aufnahmefenster von [Superwhisper](https://superwhisper.com/docs/get-started/interface-rec-window).
+Welche App mit „Loom Voice“ gemeint ist, ist nicht geklärt. Die Vorbilder geben die
+Richtung vor; Farbwerte und Zeiten hat der bauende Agent daraus abgeleitet.
 
 ## Offline und Synchronisierung
 

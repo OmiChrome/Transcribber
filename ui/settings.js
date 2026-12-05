@@ -24,6 +24,17 @@ const KEY_GLYPHS = {
 // Numpad keys show the symbol printed on them; the decimal key differs by language (table).
 const NUMPAD_SYMBOLS = { Add: "+", Subtract: "-", Multiply: "*", Divide: "/", Equal: "=" };
 const MODIFIER_KEYS = new Set(["Control", "Shift", "Alt", "Meta", "AltGraph", "OS"]);
+const ROUTES = ["claude", "codex"];
+// The dictation-language hint depends on the route: only Claude Code uses the setting.
+const LANGUAGE_HINTS = { claude: "dictationLanguage.hint", codex: "dictationLanguage.hintCodex" };
+const ROUTE_TEXT = {
+  claude: { name: "route.claude.name", kind: "route.claude.kind" },
+  codex: { name: "route.codex.name", kind: "route.codex.kind" },
+};
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+// How long the route text takes to blur out before the new text sharpens in (--swap-out), and
+// the old keycaps to press away when a recording starts.
+const SWAP_OUT_MS = 140;
 
 let settings = null;
 let capturing = false;
@@ -33,6 +44,13 @@ let hotkeyMessage = { text: "", kind: "" };
 let statusMessage = { text: "", kind: "" };
 let microphoneFailure = false;
 let authFailure = false;
+// Sign-in state per route as last reported ({ok, detail}); null while it is being checked.
+const authState = { claude: null, codex: null };
+// The route whose text is on screen, and the timer of a route text change under way.
+let shownRoute = null;
+let swapTimer = 0;
+// The timer that shows the empty key slot once the old keycaps have pressed away.
+let slotTimer = 0;
 // True while the hotkey is being released, saved or registered again; the button waits for it.
 let busy = false;
 // Saving: a change waits SAVE_DELAY for more changes, saves run one after another, and while a
@@ -96,7 +114,7 @@ function element(tag, className, text) {
 function renderKeys(parts, waiting = false) {
   const nodes = [];
   parts.forEach((part, index) => {
-    const key = element("kbd", "glass", keyLabel(part));
+    const key = element("kbd", "", keyLabel(part));
     if (index === 0) {
       nodes.push(key);
       return;
@@ -109,6 +127,7 @@ function renderKeys(parts, waiting = false) {
   if (waiting) nodes.push(element("span", "waiting", parts.length ? "+ …" : t("hotkey.prompt")));
   const box = byId("hotkey-keys");
   box.replaceChildren(...nodes);
+  box.classList.remove("leaving");
   box.classList.toggle("capturing", waiting);
   fitKeys();
 }
@@ -196,31 +215,75 @@ function renderMicrophones() {
 }
 
 function render() {
-  for (const radio of document.querySelectorAll('input[name="provider"]')) {
-    radio.checked = radio.value === settings.provider;
-  }
+  renderRoute();
   byId("language").value = settings.language;
   byId("appLanguage").value = settings.appLanguage;
   byId("liveTyping").checked = settings.liveTyping;
   byId("pressEnter").checked = settings.pressEnter;
   byId("autostart").checked = settings.autostart;
-  // The route lens rests on the chosen card; a choice by the user slides it there (glass.js).
-  glass.syncRoute();
   if (!capturing) renderKeys(settings.hotkey.split("+"));
 }
 
-// Signed in is one neutral word; only a state that needs action is coloured (spec D2).
-function renderAuth(id, status) {
-  const target = byId(id);
-  target.textContent = status.detail;
-  target.dataset.state = status.ok ? "ok" : "error";
+/* The route theme: the whole window's colours (data-route on the root), the segmented switcher
+   (radio semantics, one Tab stop on the chosen segment) and the chosen route's text. */
+function renderRoute() {
+  const route = settings.provider;
+  document.documentElement.dataset.route = route;
+  byId("segments").dataset.route = route;
+  for (const segment of document.querySelectorAll(".segment")) {
+    const chosen = segment.dataset.route === route;
+    segment.setAttribute("aria-checked", String(chosen));
+    segment.tabIndex = chosen ? 0 : -1;
+  }
+  if (shownRoute !== null && shownRoute !== route) swapRouteText(route);
+  else if (!swapTimer) renderRouteText(route);
 }
 
-function renderAuthLoading() {
-  for (const id of ["auth-claude", "auth-codex"]) {
-    const target = byId(id);
-    if (target.dataset.state === "loading") target.textContent = t("auth.checking");
+/** The text that depends on the route: its mark, name, mode and sign-in, and the language hint. */
+function renderRouteText(route) {
+  shownRoute = route;
+  const mark = byId("route-mark");
+  mark.dataset.route = route;
+  mark.firstElementChild.setAttribute("href", "#mark-" + route);
+  byId("route-name").textContent = t(ROUTE_TEXT[route].name);
+  byId("route-kind").textContent = t(ROUTE_TEXT[route].kind);
+  byId("language-hint").textContent = t(LANGUAGE_HINTS[route]);
+  const auth = byId("route-auth");
+  const status = authState[route];
+  // Signed in is one neutral word; only a state that needs action is coloured (spec D2).
+  auth.textContent = status ? status.detail : t("auth.checking");
+  auth.dataset.state = status ? (status.ok ? "ok" : "error") : "loading";
+}
+
+/** A route change by the user: the old text blurs out, the new one sharpens in row by row. Without
+    motion the text is replaced at once. */
+function swapRouteText(route) {
+  const nodes = [...document.querySelectorAll(".swap")];
+  clearTimeout(swapTimer);
+  if (reducedMotion.matches) {
+    swapTimer = 0;
+    renderRouteText(route);
+    return;
   }
+  shownRoute = route;
+  for (const node of nodes) {
+    node.classList.remove("swap-in");
+    node.classList.add("swap-out");
+  }
+  swapTimer = setTimeout(() => {
+    swapTimer = 0;
+    renderRouteText(settings.provider);
+    for (const node of nodes) {
+      node.classList.remove("swap-out");
+      void node.getBoundingClientRect();
+      node.classList.add("swap-in");
+    }
+  }, SWAP_OUT_MS);
+}
+
+function renderAuth(route, status) {
+  authState[route] = status;
+  if (shownRoute === route && !swapTimer) renderRouteText(route);
 }
 
 async function persist() {
@@ -289,15 +352,15 @@ async function refreshEnvironment() {
     console.error("auth_status failed:", auth.reason);
     renderAuthFailure();
   } else {
-    renderAuth("auth-claude", auth.value.claude);
-    renderAuth("auth-codex", auth.value.codex);
+    renderAuth("claude", auth.value.claude);
+    renderAuth("codex", auth.value.codex);
   }
 }
 
 function renderAuthFailure() {
   const detail = t("auth.checkFailed");
-  renderAuth("auth-claude", { ok: false, detail });
-  renderAuth("auth-codex", { ok: false, detail });
+  renderAuth("claude", { ok: false, detail });
+  renderAuth("codex", { ok: false, detail });
 }
 
 /* Hotkey recording. The current global hotkey is released meanwhile, so it can be recorded too. */
@@ -326,15 +389,33 @@ async function startCapture() {
     flushSave();
     return;
   }
+  // Recording starts the moment the hotkey is released; the animation runs alongside.
   capturing = true;
   setChangeButton(true);
-  renderKeys([], true);
+  showEmptySlot();
   setHotkeyMessage({ key: "hotkey.escToCancel" });
   // Keys are recorded while the Change button has the focus; moving the focus away ends it.
   const button = byId("hotkey-change");
   if (document.activeElement !== button) button.focus();
   // The window may have lost the focus while the hotkey was being released.
   if (!document.hasFocus()) endCapture({ key: "hotkey.focusLost" });
+}
+
+/** The empty slot that asks for the new shortcut. With motion the current keycaps press away
+    first; a key pressed meanwhile is recorded and drawn at once (renderKeys ends the animation),
+    and the slot then stays away. */
+function showEmptySlot() {
+  const box = byId("hotkey-keys");
+  clearTimeout(slotTimer);
+  if (reducedMotion.matches) {
+    renderKeys([], true);
+    return;
+  }
+  box.classList.add("leaving");
+  slotTimer = setTimeout(() => {
+    slotTimer = 0;
+    if (capturing && box.classList.contains("leaving")) renderKeys([], true);
+  }, SWAP_OUT_MS + 90);
 }
 
 async function endCapture(message = "", kind = "") {
@@ -452,9 +533,29 @@ byId("hotkey-change").addEventListener("focusout", (event) => {
   }, 0);
 });
 
-for (const radio of document.querySelectorAll('input[name="provider"]')) {
-  radio.addEventListener("change", () => update({ provider: radio.value }));
+/* Route switcher: a radio group of two segments. Click, Space or Enter choose a segment; the arrow
+   keys (and Home, End) move to the other one and choose it, as in a native radio group. */
+function chooseRoute(route) {
+  if (settings && route !== settings.provider) update({ provider: route });
 }
+
+for (const segment of document.querySelectorAll(".segment")) {
+  segment.addEventListener("click", () => chooseRoute(segment.dataset.route));
+}
+byId("segments").addEventListener("keydown", (event) => {
+  const segment = event.target.closest(".segment");
+  if (!segment || event.ctrlKey || event.altKey || event.metaKey) return;
+  const index = ROUTES.indexOf(segment.dataset.route);
+  const moves = {
+    ArrowLeft: index - 1, ArrowUp: index - 1, ArrowRight: index + 1, ArrowDown: index + 1,
+    Home: 0, End: ROUTES.length - 1,
+  };
+  if (!(event.key in moves)) return;
+  event.preventDefault();
+  const route = ROUTES[(moves[event.key] + ROUTES.length) % ROUTES.length];
+  chooseRoute(route);
+  document.querySelector('.segment[data-route="' + route + '"]').focus();
+});
 byId("microphone").addEventListener("change", (event) => {
   update({ microphone: event.target.value || null });
   renderMicrophones();
@@ -465,9 +566,9 @@ byId("liveTyping").addEventListener("change", (event) => update({ liveTyping: ev
 byId("pressEnter").addEventListener("change", (event) => update({ pressEnter: event.target.checked }));
 byId("autostart").addEventListener("change", (event) => update({ autostart: event.target.checked }));
 
-/* The content scrolls between the title bar and the footer and fades out at an edge only where
-   more lies beyond it: the fade grows with the distance scrolled, up to --edge-fade, so the first
-   and the last panel are not dimmed at rest. The footer can wrap a long status, so its height is
+/* The content scrolls between the title bar and the dock and fades out at an edge only where more
+   lies beyond it: the fade grows with the distance scrolled, up to --edge-fade, so the first and
+   the last section are not dimmed at rest. The dock can wrap a long status, so its height is
    measured for the space the content leaves it. */
 const content = document.querySelector("main");
 const footer = document.querySelector("footer");
@@ -482,7 +583,7 @@ function updateEdges() {
 }
 
 new ResizeObserver(() => {
-  document.documentElement.style.setProperty("--footer-height", footer.offsetHeight + "px");
+  document.documentElement.style.setProperty("--dock-height", footer.offsetHeight + "px");
   updateEdges();
 }).observe(footer);
 const contentSize = new ResizeObserver(updateEdges);
@@ -525,7 +626,7 @@ i18n.onChange(() => {
   render();
   if (capturing) renderKeys([], true);
   renderMicrophones();
-  renderAuthLoading();
+  renderRouteText(settings.provider);
   if (authFailure) renderAuthFailure();
   setStatus(statusMessage.text, statusMessage.kind);
   if (typeof hotkeyMessage.text === "string" && hotkeyMessage.text) {
@@ -555,11 +656,14 @@ i18n.onChange(() => {
   setChangeButton(false);
   render();
   renderMicrophones();
-  renderAuthLoading();
   // The first state is styled while the form is inert (no transitions), so nothing slides into
-  // place when the window opens.
+  // place when the window opens; then the sections enter one after another and route changes
+  // start to cross-fade.
   void content.offsetHeight;
   content.inert = false;
+  byId("segments").inert = false;
+  document.documentElement.classList.add("themed");
+  document.body.classList.add("entering");
   try {
     await takeNotice();
     await checkHotkey();

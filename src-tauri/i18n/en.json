@@ -73,6 +73,7 @@
   "mic.stopped": "Microphone stopped working. Check the connection and try again.",
   "dictationLanguage.label": "Dictation language",
   "dictationLanguage.hint": "Only used by Claude Code",
+  "dictationLanguage.hintCodex": "Not used by Codex",
   "dictationLanguage.unknown": "Unknown dictation language \"{code}\". Choose one from the list.",
   "dictationLanguage.de": "German",
   "dictationLanguage.en": "English",

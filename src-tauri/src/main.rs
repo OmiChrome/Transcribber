@@ -260,8 +260,8 @@ fn show_settings(app: &AppHandle) {
         Some(window) => window,
         None => match build_window(app, "settings") {
             Ok(window) => {
+                // Opaque graphite page (tauri.conf.json backgroundColor), DWM's rounded corners.
                 chrome::round_corners(&window);
-                chrome::apply_acrylic(&window, chrome::SETTINGS_TINT);
                 window
             }
             Err(err) => {
@@ -371,8 +371,8 @@ fn main() {
                 api.prevent_close();
                 let _ = window.hide();
             }
-            // A move to a monitor with another scale resizes the window (WM_DPICHANGED), as does
-            // the error height: the capsule region and the position follow the actual size.
+            // A move to a monitor with another scale resizes the window (WM_DPICHANGED): the
+            // position follows the actual size.
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. }
                 if window.label() == "overlay" =>
             {
@@ -427,6 +427,38 @@ mod tests {
         assert!(
             !script.contains("quit_app"),
             "the settings page must not quit the app"
+        );
+    }
+
+    /// A window entry of tauri.conf.json.
+    fn window_config(label: &str) -> serde_json::Value {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap_or_default();
+        config["app"]["windows"]
+            .as_array()
+            .and_then(|windows| windows.iter().find(|window| window["label"] == label))
+            .cloned()
+            .unwrap_or_else(|| panic!("tauri.conf.json has no {label} window"))
+    }
+
+    #[test]
+    fn settings_window_is_opaque_graphite() {
+        // 2026-12-05 (spec AC-01): no glass. The settings window paints its own opaque graphite,
+        // so nothing of the desktop shows through it and no white flashes before the page loads.
+        let settings = window_config("settings");
+        assert_ne!(
+            settings["transparent"],
+            serde_json::Value::Bool(true),
+            "the settings window must not be transparent"
+        );
+        let colour = settings["backgroundColor"].as_str().unwrap_or_default();
+        let hex = colour.strip_prefix('#').filter(|hex| hex.len() == 6);
+        let dark = hex.is_some_and(|hex| {
+            (0..3).all(|i| u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).is_ok_and(|c| c < 0x30))
+        });
+        assert!(
+            dark,
+            "the settings window needs an opaque dark backgroundColor, got {colour:?}"
         );
     }
 

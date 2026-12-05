@@ -1,20 +1,23 @@
-/* Settings sheet in Live glass (DESIGN.md, "Material: Live glass"). The window background is the
-   DWM blur of whatever is behind the window (it stays on while the window is inactive); this file
-   adds the light sheet tint, local tint where text sits, the light on the glass and the glass
-   controls. The title bar and the footer are part of the one sheet; the content fades out before
-   them. Behaviour of the glass: glass.js. Tokens: tokens.css. */
+/* Settings window: one opaque graphite card (DESIGN.md, "Direction"). The lower part of the card,
+   its bottom rim and the glow at its bottom edge take the colour of the chosen route; the route
+   is chosen with the segmented switcher at the bottom. Tokens: tokens.css. */
 :root {
   font-family: var(--font-text);
   font-size: 13.5px;
   line-height: 1.4;
 }
 
-/* The press of a glass object, animated from 0 to 1 and back. */
-@property --press { syntax: "<number>"; inherits: true; initial-value: 0; }
+/* Once the first state is drawn (settings.js adds "themed"), a route change cross-fades every
+   colour derived from the route tokens. */
+:root.themed {
+  transition: --tint var(--route-fade) var(--ease-in-out), --tint-rim var(--route-fade) var(--ease-in-out),
+    --tint-glow var(--route-fade) var(--ease-in-out), --accent var(--route-fade) var(--ease-in-out),
+    --focus var(--route-fade) var(--ease-in-out), --mark var(--route-fade) var(--ease-in-out);
+}
 
 * { box-sizing: border-box; }
 
-html { height: 100%; background: transparent; }
+html { height: 100%; background: var(--card); }
 
 body {
   position: relative;
@@ -22,101 +25,58 @@ body {
   height: 100%;
   overflow: hidden;
   color: var(--text);
-  background: var(--sheet);
-  text-shadow: var(--halo);
   user-select: none;
   -webkit-user-select: none;
+  /* From the top: the glow at the bottom edge, then the card from its lighter top edge through the
+     graphite body into the route colour, as in the reference card (DESIGN.md, "Route colour"). */
+  background:
+    radial-gradient(64% 52px at 50% 100%, color-mix(in srgb, var(--tint-glow) 85%, transparent), transparent),
+    linear-gradient(180deg,
+      var(--card-top) 0,
+      var(--card) 96px,
+      var(--card) 42%,
+      color-mix(in srgb, var(--tint) 24%, var(--card)) 60%,
+      color-mix(in srgb, var(--tint) 56%, var(--card)) 77%,
+      color-mix(in srgb, var(--tint) 86%, var(--card)) 91%,
+      var(--tint) 100%);
 }
 
-/* The edge of the pane, on top of everything: a 1 px ring, bright on top, faint at the sides,
-   brighter again at the bottom, lit where the pointer is. */
+/* The card's edge on top of everything: a light top edge and the route-coloured bottom rim. */
 body::after {
   content: "";
   position: fixed;
   inset: 0;
   z-index: 10;
-  padding: 1px;
-  border-radius: var(--radius-window);
   pointer-events: none;
-  background:
-    radial-gradient(220px circle at var(--lx, -400px) var(--ly, -400px), rgba(255, 255, 255, calc(0.7 * var(--lo, 0))), transparent 70%),
-    var(--window-rim);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
+  box-shadow: inset 0 1px 0 var(--card-edge-top), inset 0 -2px 0 color-mix(in srgb, var(--tint-rim) 70%, var(--tint-glow));
 }
 
-button, select, input { font: inherit; color: inherit; text-shadow: inherit; }
-button, select, label.row, label.row-label, .route, .switch { cursor: pointer; }
+.symbols { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+button, select, input { font: inherit; color: inherit; }
+button, select, label.row, label.row-label, .switch { cursor: pointer; }
 button:disabled { cursor: not-allowed; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
-/* Glass objects share their light, in two layers under their content: the surface (top band,
-   pointer sheen, press glow) and the rim ring (bright on top, lit where the pointer is). */
-.glass { position: relative; isolation: isolate; }
-.glass::before,
-.glass::after {
-  content: "";
+/* The first state is drawn while the form is inert and hidden (settings.js), so no switch slides
+   on and nothing flashes before the sections enter. */
+main[inert] { opacity: 0; }
+main[inert] *, main[inert] *::before, main[inert] *::after,
+.segments[inert] *, .segments[inert] *::before, .segments[inert] *::after { transition: none !important; }
+
+/* Title bar: the brand and the window buttons, on the card itself. */
+.titlebar {
   position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  pointer-events: none;
-}
-.glass::before {
-  background:
-    radial-gradient(circle at var(--px, 50%) var(--py, 50%), rgba(255, 255, 255, calc(var(--press-glow) * var(--press))), transparent 62%),
-    radial-gradient(150px circle at var(--lx, -300px) var(--ly, -300px), rgba(255, 255, 255, calc(var(--sheen) * var(--lo, 0))), transparent 70%),
-    linear-gradient(180deg, var(--band), rgba(255, 255, 255, 0) var(--band-height, 32%));
-}
-.glass::after {
-  padding: 1px;
-  background:
-    radial-gradient(110px circle at var(--lx, -300px) var(--ly, -300px), rgba(255, 255, 255, calc(0.95 * var(--lo, 0))), transparent 70%),
-    linear-gradient(rgba(255, 255, 255, calc(0.55 * var(--press))), rgba(255, 255, 255, calc(0.55 * var(--press)))),
-    linear-gradient(180deg, var(--rim-top), var(--rim-side) 38%, var(--rim-side) 70%, var(--rim-low));
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-}
-
-/* Liquid press: quick in, springy out (the glass swells a little and comes back past its rest size). */
-.liquid { transition: transform var(--spring) var(--ease-liquid), --press 600ms var(--ease-out); }
-.liquid.pressed {
-  --press: 1;
-  transform: scale(var(--press-scale, 1.045));
-  transition: transform var(--fast) var(--ease-out), --press 90ms linear;
-}
-/* The form is drawn while it is still inert (settings.js): switches that start on must not slide
-   on when the window opens. */
-main[inert] *,
-main[inert] *::before,
-main[inert] *::after { transition: none !important; }
-
-/* Without motion the press only lights the glass; nothing changes size. */
-@media (prefers-reduced-motion: reduce) {
-  .liquid.pressed { transform: none; }
-}
-
-/* Title bar and footer: no surface, rim or shadow of their own; they sit on the same sheet as the
-   content, which fades out before them instead of passing under them (owner, 2026-12-04). */
-.titlebar,
-footer {
-  position: absolute;
+  top: 0;
   left: 0;
   right: 0;
   z-index: 5;
-}
-
-.titlebar {
-  top: 0;
   height: var(--titlebar-height);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-left: var(--space-4);
+  padding-left: var(--space-5);
 }
-
 .brand {
   display: flex;
   align-items: center;
@@ -125,12 +85,12 @@ footer {
   font-weight: 600;
   color: var(--text-2);
 }
-.mark { display: inline-flex; align-items: center; gap: 2px; height: 14px; }
-.mark i { width: 2.5px; border-radius: var(--radius-bar); background: var(--accent); }
-.mark i:nth-child(1), .mark i:nth-child(5) { height: 5px; }
-.mark i:nth-child(2) { height: 10px; }
-.mark i:nth-child(3) { height: 14px; }
-.mark i:nth-child(4) { height: 8px; }
+.brand-bars { display: inline-flex; align-items: center; gap: 2px; height: 14px; }
+.brand-bars i { width: 2.5px; border-radius: var(--radius-pill); background: var(--accent); }
+.brand-bars i:nth-child(1), .brand-bars i:nth-child(5) { height: 5px; }
+.brand-bars i:nth-child(2) { height: 10px; }
+.brand-bars i:nth-child(3) { height: 14px; }
+.brand-bars i:nth-child(4) { height: 8px; }
 .window-buttons { display: flex; align-self: stretch; }
 .window-buttons button {
   width: 46px;
@@ -139,50 +99,42 @@ footer {
   color: var(--text-2);
   display: grid;
   place-items: center;
-  transition: background var(--fast) ease;
+  transition: background-color var(--fast) ease;
 }
 .window-buttons button:focus-visible { outline-offset: -2px; }
 .window-buttons svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1; }
 .window-buttons button:hover { background: var(--window-button-hover); color: var(--text); }
-.window-buttons button.close:hover { background: var(--close); color: var(--focus); }
+.window-buttons button.close:hover { background: var(--close); color: #fff; }
 .window-buttons button.close:active { background: var(--close-press); }
 
-/* Content: scrolls only in the space between the title bar and the footer and fades out softly at
-   both edges, only where more content lies beyond (settings.js sets --fade-top and --fade-bottom,
-   growing with the scroll up to --edge-fade), so the first and the last panel are not dimmed at
-   rest. The scrollbar's column is kept out of the fade. The footer's height is measured by
-   settings.js (--footer-height), because a long status message wraps. */
+/* Content: scrolls between the title bar and the dock and fades out at an edge only where more
+   lies beyond (settings.js sets --fade-top and --fade-bottom, up to --edge-fade). */
 main {
   --fade-top: 0px;
   --fade-bottom: 0px;
   position: absolute;
   top: var(--titlebar-height);
-  bottom: var(--footer-height, 48px);
+  bottom: var(--dock-height, 96px);
   left: 0;
   right: 0;
   overflow-x: hidden;
   overflow-y: auto;
-  padding: var(--space-3) calc(var(--space-6) - var(--scrollbar-size)) var(--space-4);
+  padding: var(--space-1) calc(var(--space-4) - var(--scrollbar-size)) var(--space-3);
   scrollbar-gutter: stable both-edges;
   scroll-padding-block: var(--edge-fade);
   display: flex;
   flex-direction: column;
-  gap: var(--space-6);
+  gap: var(--space-4);
   -webkit-mask:
-    linear-gradient(180deg, transparent calc(var(--fade-top) * 0.2), rgba(0, 0, 0, 0.25) calc(var(--fade-top) * 0.45), rgba(0, 0, 0, 0.65) calc(var(--fade-top) * 0.72), #000 var(--fade-top), #000 calc(100% - var(--fade-bottom)), rgba(0, 0, 0, 0.65) calc(100% - var(--fade-bottom) * 0.72), rgba(0, 0, 0, 0.25) calc(100% - var(--fade-bottom) * 0.45), transparent calc(100% - var(--fade-bottom) * 0.2)),
+    linear-gradient(180deg, transparent 0, #000 var(--fade-top), #000 calc(100% - var(--fade-bottom)), transparent 100%),
     linear-gradient(#000 0 0) right / var(--scrollbar-size) 100% no-repeat;
   mask:
-    linear-gradient(180deg, transparent calc(var(--fade-top) * 0.2), rgba(0, 0, 0, 0.25) calc(var(--fade-top) * 0.45), rgba(0, 0, 0, 0.65) calc(var(--fade-top) * 0.72), #000 var(--fade-top), #000 calc(100% - var(--fade-bottom)), rgba(0, 0, 0, 0.65) calc(100% - var(--fade-bottom) * 0.72), rgba(0, 0, 0, 0.25) calc(100% - var(--fade-bottom) * 0.45), transparent calc(100% - var(--fade-bottom) * 0.2)),
+    linear-gradient(180deg, transparent 0, #000 var(--fade-top), #000 calc(100% - var(--fade-bottom)), transparent 100%),
     linear-gradient(#000 0 0) right / var(--scrollbar-size) 100% no-repeat;
 }
-
-/* A thin glass scrollbar without the Windows arrow buttons, inside the scroll area. */
 main::-webkit-scrollbar { width: var(--scrollbar-size); }
 main::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
-main::-webkit-scrollbar-track {
-  background: transparent;
-  margin-block: var(--space-1);
-}
+main::-webkit-scrollbar-track { background: transparent; margin-block: var(--space-1); }
 main::-webkit-scrollbar-thumb {
   min-height: 40px;
   border: 3px solid transparent;
@@ -192,180 +144,39 @@ main::-webkit-scrollbar-thumb {
 main::-webkit-scrollbar-thumb:hover { background-color: var(--scrollbar-hover); }
 main::-webkit-scrollbar-corner { background: transparent; }
 
-/* Panels: each section is one slab of smoky glass with its title inside, so every text sits on
-   local tint (the sheet between the panels stays light). The bright band of the panel stays above
-   the title. */
-.panel {
-  border-radius: var(--radius-panel);
-  background: var(--panel);
-  box-shadow: var(--panel-shadow);
-  --band-height: var(--space-3);
+/* Sections sit on the card like the reference's list: a quiet title, then rows. On opening they
+   enter one after another (body.entering, settings.js). */
+.section { display: flex; flex-direction: column; gap: var(--space-half); flex: none; }
+main > .section:nth-child(1) { --i: 0; }
+main > .section:nth-child(2) { --i: 1; }
+main > .section:nth-child(3) { --i: 2; }
+main > .section:nth-child(4) { --i: 3; }
+main > .section:nth-child(5) { --i: 4; }
+body.entering main > .section {
+  animation: section-in var(--enter) var(--ease-out) backwards;
+  animation-delay: calc(var(--i) * var(--enter-step));
 }
-
-/* Section titles line up with the text of the rows and cards (16 px from the panel's edge). */
-h1, h2 {
-  margin: 0;
-  padding: var(--space-3) var(--space-4) 0;
-  font-size: 12.5px;
+.section-title {
+  margin: 0 0 var(--space-1);
+  padding: 0 var(--space-3);
+  font-size: 12px;
   font-weight: 600;
-  color: var(--text);
+  color: var(--text-3);
 }
 
-/* Hotkey: the focal point. Glass keycaps in a glass tray; keycap radius plus the tray's inset
-   gives the tray's radius. */
-.hotkey-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4);
-  padding: var(--space-2) var(--inset) calc(var(--radius-panel) - var(--radius-key)) calc(var(--radius-panel) - var(--radius-key));
-}
-/* The shortcut stays on one line: settings.js picks the largest keycap size that fits (large,
-   medium, small; the height stays, so the tray keeps its size and radii), and wraps only if even
-   the small keycaps do not fit. */
-.keys {
-  flex: 1 1 0;
-  min-width: 0;
-  display: flex;
-  flex-wrap: nowrap;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 52px;
-}
-.keys.wrap { flex-wrap: wrap; row-gap: var(--space-2); }
-.keys .step { display: inline-flex; flex: none; align-items: center; gap: var(--space-2); }
-.keys[data-size="small"],
-.keys[data-size="small"] .step { gap: var(--space-1); }
-.keys .plus, .keys .waiting { color: var(--text-2); font-size: 15px; }
-.keys .waiting { padding-left: var(--space-2); }
-.keys:empty::before { content: ""; }
-kbd {
-  display: inline-grid;
-  place-items: center;
-  min-width: 52px;
-  height: 52px;
-  padding: 0 var(--space-4);
-  border-radius: var(--radius-key);
-  background: var(--key);
-  box-shadow: var(--key-shadow);
-  font: 600 20px/1 var(--font-display);
-  color: var(--text);
-  white-space: nowrap;
-  flex: none;
-  --band-height: 26%;
-}
-.keys[data-size="medium"] kbd { min-width: 46px; padding: 0 var(--space-3); font-size: 17px; }
-.keys[data-size="small"] kbd { min-width: 40px; padding: 0 var(--space-2); font-size: 15px; }
-.keys.capturing kbd { box-shadow: var(--key-shadow), var(--capture-ring); }
-/* No space is kept for the message at rest; it appears under the keys inside the panel, so the keys
-   and the Change button under the pointer stay where they are. */
-.message { margin: calc(var(--space-1) - var(--space-3)) 0 0; padding: 0 var(--space-4) var(--space-3); color: var(--text-2); overflow-wrap: break-word; }
-.message:empty { display: none; }
-.message[data-kind="error"] { color: var(--error); }
-
-/* Clear glass capsule button */
-.button {
-  flex: none;
-  min-width: 96px;
-  height: 36px;
-  padding: 0 var(--space-5);
-  border: 0;
-  border-radius: var(--radius-pill);
-  background: var(--control);
-  box-shadow: var(--control-shadow);
-  font-weight: 600;
-  white-space: nowrap;
-  --band-height: 9px;
-}
-.button.capturing { box-shadow: var(--control-shadow), var(--capture-ring), var(--capture-glow); }
-
-/* Routes: native radios on clear glass cards inside the panel; one glass lens (glass.js) rests on
-   the chosen card and slides to a newly chosen one. Concentric: card radius plus its inset gives
-   the panel's, radio radius plus its inset gives the card's. */
-.routes {
-  position: relative;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-2);
-  padding: var(--space-2);
-}
-.route {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 0;
-  padding: var(--space-2) var(--space-2) var(--space-3);
-  border-radius: var(--radius-card);
-  background: var(--card);
-  box-shadow: var(--card-shadow);
-  --press-scale: 1.025;
-  --band-height: var(--space-2);
-}
-.route input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
-.route:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
-.route-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  min-height: 24px;
-}
-.route-name { min-width: 0; font-weight: 600; font-size: 14px; overflow-wrap: break-word; }
-.radio {
-  flex: none;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  background: var(--well);
-  box-shadow: var(--radio-shadow);
-  transition: transform var(--spring) var(--ease-liquid);
-}
-.route:has(input:checked) .radio {
-  background: var(--check-mark) no-repeat center / 12px 12px, linear-gradient(180deg, var(--accent-hover), var(--accent-deep));
-  box-shadow: var(--radio-on-shadow);
-}
-.route-kind { color: var(--text-2); font-size: 12.5px; overflow-wrap: break-word; }
-/* Signed in is one quiet word; only a state that needs action gets colour (spec D2). */
-.route-auth { margin-top: var(--space-2); font-size: 12px; color: var(--text-2); overflow-wrap: break-word; }
-.route-auth[data-state="error"] { color: var(--error); }
-.route-lens {
-  position: absolute;
-  top: 0;
-  left: 0;
-  z-index: 3;
-  display: none;
-  border-radius: var(--radius-card);
-  pointer-events: none;
-  transform-origin: 50% 50%;
-  background: var(--lens);
-  box-shadow: var(--lens-shadow);
-  transition: background var(--normal) ease, box-shadow var(--normal) ease;
-}
-.route-lens.shown { display: block; }
-.route-lens.moving { background: var(--lens-moving); box-shadow: var(--lens-shadow-moving); }
-
-/* Setting groups */
+/* Rows: a hovered row gets a faint tint in the route colour with rounded corners. */
 .row {
   position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
-  min-height: 56px;
-  padding: var(--inset) var(--inset) var(--inset) var(--space-4);
+  min-height: 52px;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-row);
+  transition: background-color var(--hover) var(--ease-out);
 }
-/* Separator from the text column to the right inner edge, where the controls end too (--inset). */
-.row + .row::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: var(--space-4);
-  right: var(--inset);
-  height: 1px;
-  background: var(--hairline);
-}
-label.row:hover { background: var(--row-hover); }
-.group > .row:last-child { border-radius: 0 0 var(--radius-panel) var(--radius-panel); }
+label.row:hover, .row:has(select:hover:not(:disabled)) { background: var(--row-hover); }
 .row-label { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: var(--space-half); }
 span.row-label { cursor: inherit; }
 .row-label > span, .row-label small { overflow-wrap: break-word; }
@@ -373,24 +184,136 @@ span.row-label { cursor: inherit; }
 .row-label small:empty { display: none; }
 .row-label small[data-kind="error"] { color: var(--error); }
 
-/* Clear glass capsule select: the glass is the wrapper (a select cannot carry the light layers);
-   a long name ends in an ellipsis. */
+/* The chosen route: its mark, name and sign-in, and its mode as an outlined chip. */
+.route-row { justify-content: flex-start; gap: var(--space-3); }
+.row-icon { flex: none; width: 20px; height: 20px; }
+.row-icon[data-route="claude"] { fill: var(--claude-mark); }
+.row-icon[data-route="codex"] { fill: var(--codex-mark); }
+.route-row .row-label > span { font-weight: 600; font-size: 14px; }
+#route-auth[data-state="error"] { color: var(--error); }
+.chip {
+  flex: none;
+  margin-left: auto;
+  max-width: 50%;
+  padding: var(--space-half) var(--space-3);
+  border-radius: var(--radius-pill);
+  box-shadow: inset 0 0 0 1.5px var(--chip-line);
+  font-size: 12px;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#route-kind { --swap-i: 1; }
+#language-hint { --swap-i: 2; }
+
+/* Route text leaves with a blur and a fade and comes back sharpening in, row by row (settings.js). */
+.swap { transition: opacity var(--swap-out) var(--ease-in-out), filter var(--swap-out) var(--ease-in-out); }
+.swap.swap-out { opacity: 0; filter: blur(6px); }
+.swap.swap-in { animation: sharpen var(--swap-in) var(--ease-out) backwards; animation-delay: calc(var(--swap-i, 0) * var(--swap-step)); }
+
+/* Hotkey: the focal point. Keycaps on one line with the Change button. */
+.hotkey-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-1) var(--space-3) var(--space-2);
+}
+/* settings.js picks the largest keycap size that fits on one line and wraps only if even the
+   small ones do not fit. */
+.keys {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 48px;
+}
+.keys.wrap { flex-wrap: wrap; row-gap: var(--space-2); }
+.keys .step { display: inline-flex; flex: none; align-items: center; gap: var(--space-2); }
+.keys[data-size="small"], .keys[data-size="small"] .step { gap: var(--space-1); }
+.keys .plus { color: var(--text-3); font-size: 15px; }
+kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 48px;
+  height: 48px;
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-key);
+  background: var(--key-face);
+  box-shadow: var(--key-shadow);
+  font: 600 19px/1 var(--font-display);
+  color: var(--text);
+  white-space: nowrap;
+  flex: none;
+}
+.keys[data-size="medium"] kbd { min-width: 42px; padding: 0 var(--space-3); font-size: 16px; }
+.keys[data-size="small"] kbd { min-width: 38px; padding: 0 var(--space-2); font-size: 14px; }
+/* While a new shortcut is recorded: an empty, dashed key slot in the route colour asks for it. */
+.keys .waiting {
+  display: inline-flex;
+  align-items: center;
+  height: 48px;
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-key);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+  color: var(--text-2);
+  font-size: 13.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.keys .step + .waiting, kbd + .waiting { box-shadow: none; padding: 0; }
+/* Capture starts: the old keycaps press away one after another, the slot sharpens in, and each key
+   held down pops in with a spring. */
+.keys.leaving > * { animation: key-out var(--swap-out) var(--ease-in-out) forwards; }
+.keys.leaving > :nth-child(2) { animation-delay: 30ms; }
+.keys.leaving > :nth-child(3) { animation-delay: 60ms; }
+.keys.leaving > :nth-child(n + 4) { animation-delay: 90ms; }
+.keys.capturing .waiting { animation: sharpen var(--swap-in) var(--ease-out) backwards; }
+.keys.capturing kbd { animation: key-in var(--spring) var(--ease-spring) backwards; }
+.message { margin: 0; padding: 0 var(--space-3) var(--space-1); color: var(--text-2); overflow-wrap: break-word; }
+.message:empty { display: none; }
+.message[data-kind="error"] { color: var(--error); }
+
+/* Outlined capsule button */
+.button {
+  flex: none;
+  min-width: 88px;
+  height: 34px;
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--control);
+  box-shadow: inset 0 0 0 1px var(--control-line);
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color var(--hover) var(--ease-out), box-shadow var(--hover) var(--ease-out), transform var(--fast) var(--ease-out);
+}
+.button:hover { background: var(--control-hover); }
+.button:active { transform: scale(0.97); }
+.button.capturing { box-shadow: inset 0 0 0 1.5px var(--accent); }
+
+/* Outlined capsule select; a long name ends in an ellipsis. */
 .select {
   flex: 0 1 220px;
-  min-width: 176px;
+  min-width: 168px;
   height: var(--control-height);
   border-radius: var(--radius-pill);
   background: var(--control);
-  box-shadow: var(--control-shadow);
-  --press-scale: 1.035;
-  --band-height: 8px;
+  box-shadow: inset 0 0 0 1px var(--control-line);
+  transition: background-color var(--hover) var(--ease-out);
 }
+.select:has(select:hover:not(:disabled)) { background: var(--control-hover); }
 select {
   appearance: none;
   display: block;
   width: 100%;
   height: 100%;
-  padding: 0 calc(var(--space-6) + var(--space-3)) 0 var(--space-4);
+  padding: 0 calc(var(--space-6) + var(--space-2)) 0 var(--space-4);
   border: 0;
   border-radius: inherit;
   background: var(--select-arrow) no-repeat right var(--space-4) center;
@@ -399,65 +322,52 @@ select {
   text-overflow: ellipsis;
 }
 select:disabled { cursor: not-allowed; opacity: 0.7; }
-select option { background: var(--menu-surface); color: var(--menu-text); text-shadow: none; }
+select option { background: var(--menu-surface); color: var(--menu-text); }
 
-/* Switch: a glass track with a bead; on, the track glass is tinted in the accent. Held, the bead
-   swells into a clear glass lens and springs back. */
+/* Switch: off, an outlined dark track; on, the track takes the route colour. The thumb travels
+   with a spring (it overshoots and settles). */
 .switch {
   appearance: none;
   flex: none;
   position: relative;
-  width: 54px;
-  height: var(--control-height);
+  width: 44px;
+  height: 26px;
   margin: 0;
   border-radius: var(--radius-pill);
-  background: var(--track-band), var(--track);
-  box-shadow: var(--track-shadow);
-  transition: background 260ms ease, box-shadow 260ms ease;
+  background: var(--track-off);
+  box-shadow: inset 0 0 0 1.5px var(--track-line);
+  transition: background-color var(--hover) var(--ease-out), box-shadow var(--hover) var(--ease-out);
 }
 .switch::before {
   content: "";
   position: absolute;
   top: 3px;
   left: 3px;
-  width: 26px;
-  height: 26px;
-  border-radius: var(--radius-pill);
-  background: var(--bead);
-  box-shadow: var(--bead-shadow);
-  transition:
-    transform var(--spring) var(--ease-liquid), width var(--spring) var(--ease-liquid), height var(--spring) var(--ease-liquid),
-    top var(--spring) var(--ease-liquid), left var(--spring) var(--ease-liquid), background 200ms ease, box-shadow 200ms ease;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--thumb);
+  box-shadow: var(--thumb-shadow);
+  transition: transform var(--spring) var(--ease-spring);
 }
-.switch:checked { background: var(--track-band), var(--track-on); box-shadow: var(--track-shadow-on); }
-.switch:checked::before { transform: translateX(22px); background: var(--bead-on); }
-.switch:active::before {
-  top: -5px;
-  left: -4px;
-  width: 44px;
-  height: 42px;
-  background: var(--thumb-lens-fill);
-  box-shadow: var(--thumb-lens-shadow);
-}
-.switch:checked:active::before { transform: translateX(14px); }
+.switch:checked { background: var(--accent); box-shadow: inset 0 0 0 1.5px transparent; }
+.switch:checked::before { transform: translateX(18px); }
 
-/* Footer: the status line, directly on the sheet like the title bar (quitting is in the tray menu only). */
-footer {
+/* Dock: the save status, a hairline, and the segmented route switcher on the route-coloured lower
+   part of the card. settings.js measures its height for the scroll area. */
+.dock {
+  position: absolute;
+  left: 0;
+  right: 0;
   bottom: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4);
-  min-height: 48px;
-  padding: var(--space-3) var(--space-6);
-  font-size: 12px;
-  color: var(--text-2);
+  z-index: 5;
+  padding: 0 var(--space-4) var(--space-4);
 }
-/* A long status is clamped to three lines, so the footer cannot grow over the form. */
 #status {
-  flex: 1 1 auto;
-  min-width: 0;
-  margin: 0;
+  min-height: 17px;
+  margin: 0 var(--space-3) var(--space-3);
+  font-size: 12px;
+  color: var(--dock-text);
   overflow-wrap: break-word;
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -465,15 +375,78 @@ footer {
   overflow: hidden;
 }
 #status[data-kind="error"] { color: var(--error); }
-.link {
-  flex: none;
-  white-space: nowrap;
-  border: 0;
-  border-radius: var(--space-1);
-  padding: var(--space-half) 0;
-  background: none;
-  color: var(--text-2);
-  text-decoration: underline;
-  text-underline-offset: 3px;
+.segments {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--segments-inset);
+  height: var(--segments-height);
+  padding: var(--segments-inset);
+  border-radius: var(--radius-pill);
 }
-.link:hover { color: var(--text); }
+.segments::before {
+  content: "";
+  position: absolute;
+  left: var(--space-1);
+  right: var(--space-1);
+  top: calc(-1 * var(--space-3));
+  height: 1px;
+  background: var(--hairline);
+}
+/* The white pill under the chosen segment. Its leading edge moves first and the trailing edge
+   follows --pill-lag later, so it stretches across both segments and contracts (no jump). */
+.segment-pill {
+  position: absolute;
+  z-index: 0;
+  top: var(--segments-inset);
+  bottom: var(--segments-inset);
+  left: var(--segments-inset);
+  right: calc(50% + var(--segments-inset) / 2);
+  border-radius: var(--radius-pill);
+  background: var(--segment-pill);
+  box-shadow: var(--segment-pill-shadow);
+  transition: left var(--pill-move) var(--ease-in-out), right var(--pill-move) var(--ease-in-out) var(--pill-lag);
+}
+.segments[data-route="codex"] .segment-pill {
+  left: calc(50% + var(--segments-inset) / 2);
+  right: var(--segments-inset);
+  transition: right var(--pill-move) var(--ease-in-out), left var(--pill-move) var(--ease-in-out) var(--pill-lag);
+}
+.segment {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--dock-text);
+  font-weight: 600;
+  font-size: 14px;
+  /* Label and mark change between light and dark while the pill passes under them. */
+  transition: color var(--pill-move) var(--ease-in-out) var(--pill-lag), background-color var(--hover) var(--ease-out);
+}
+.segment span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.segment:not([aria-checked="true"]):hover { background: var(--segment-hover); }
+.segment[aria-checked="true"] { color: var(--on-pill); }
+.segment-mark { flex: none; width: 16px; height: 16px; fill: currentColor; transition: fill var(--pill-move) var(--ease-in-out) var(--pill-lag); }
+/* Each provider's mark keeps its own colour on the white pill (it does not cross-fade). */
+.segment[data-route="claude"][aria-checked="true"] .segment-mark { fill: var(--claude-mark); }
+.segment[data-route="codex"][aria-checked="true"] .segment-mark { fill: var(--codex-mark); }
+
+@keyframes section-in {
+  from { opacity: 0; transform: translateY(8px); filter: blur(4px); }
+}
+@keyframes sharpen {
+  from { opacity: 0; transform: translateY(3px); filter: blur(6px); }
+}
+@keyframes key-out {
+  to { opacity: 0; transform: scale(0.86) translateY(2px); filter: blur(3px); }
+}
+@keyframes key-in {
+  from { opacity: 0; transform: scale(0.7); }
+}
