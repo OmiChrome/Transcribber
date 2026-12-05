@@ -46,6 +46,9 @@ pub struct Settings {
     pub live_typing: bool,
     /// Press Enter after the last text has been typed.
     pub press_enter: bool,
+    /// Put the whole text of a dictation into the clipboard once, after typing and Enter. Typing
+    /// itself never uses the clipboard.
+    pub copy_to_clipboard: bool,
     /// Start with Windows (Run entry in the registry).
     pub autostart: bool,
 }
@@ -60,6 +63,7 @@ impl Default for Settings {
             app_language: Language::system(),
             live_typing: true,
             press_enter: false,
+            copy_to_clipboard: false,
             autostart: true,
         }
     }
@@ -203,6 +207,7 @@ mod tests {
             app_language: Language::De,
             live_typing: false,
             press_enter: true,
+            copy_to_clipboard: true,
             autostart: false,
         };
         save(&dir, &settings).unwrap();
@@ -251,6 +256,7 @@ mod tests {
                 app_language: Language::system(),
                 live_typing: false,
                 press_enter: true,
+                copy_to_clipboard: false,
                 autostart: false,
             }
         );
@@ -282,6 +288,56 @@ mod tests {
         assert_eq!(loaded.app_language, Language::system());
         assert_eq!(loaded.provider, Provider::Codex);
         assert_eq!(loaded.hotkey, "F9");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A file written before the clipboard option existed keeps every value and has it off.
+    #[test]
+    fn file_without_copy_to_clipboard_keeps_its_values_and_has_it_off() {
+        let dir = temp_dir("nocopy");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            file_path(&dir),
+            r#"{"provider":"codex","microphone":"Mikrofon (USB)","hotkey":"Pause","language":"en","appLanguage":"de","liveTyping":false,"pressEnter":true,"autostart":false}"#,
+        )
+        .unwrap();
+        let loaded = load(&dir);
+        assert!(
+            !loaded.copy_to_clipboard,
+            "copy to clipboard must be off when the file does not have it"
+        );
+        assert_eq!(
+            loaded,
+            Settings {
+                provider: Provider::Codex,
+                microphone: Some("Mikrofon (USB)".to_owned()),
+                hotkey: "Pause".to_owned(),
+                language: "en".to_owned(),
+                app_language: Language::De,
+                live_typing: false,
+                press_enter: true,
+                copy_to_clipboard: false,
+                autostart: false,
+            }
+        );
+        assert!(
+            !Settings::default().copy_to_clipboard,
+            "the default must be off"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn copy_to_clipboard_is_stored_in_camel_case_and_survives_save_and_load() {
+        let dir = temp_dir("copy");
+        let settings = Settings {
+            copy_to_clipboard: true,
+            ..Settings::default()
+        };
+        save(&dir, &settings).unwrap();
+        let text = fs::read_to_string(file_path(&dir)).unwrap();
+        assert!(text.contains(r#""copyToClipboard": true"#), "{text}");
+        assert!(load(&dir).copy_to_clipboard, "the stored value was lost");
         let _ = fs::remove_dir_all(&dir);
     }
 }

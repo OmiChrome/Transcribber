@@ -220,6 +220,7 @@ function render() {
   byId("appLanguage").value = settings.appLanguage;
   byId("liveTyping").checked = settings.liveTyping;
   byId("pressEnter").checked = settings.pressEnter;
+  byId("copyToClipboard").checked = settings.copyToClipboard;
   byId("autostart").checked = settings.autostart;
   if (!capturing) renderKeys(settings.hotkey.split("+"));
 }
@@ -564,6 +565,7 @@ byId("language").addEventListener("change", (event) => update({ language: event.
 byId("appLanguage").addEventListener("change", (event) => update({ appLanguage: event.target.value }));
 byId("liveTyping").addEventListener("change", (event) => update({ liveTyping: event.target.checked }));
 byId("pressEnter").addEventListener("change", (event) => update({ pressEnter: event.target.checked }));
+byId("copyToClipboard").addEventListener("change", (event) => update({ copyToClipboard: event.target.checked }));
 byId("autostart").addEventListener("change", (event) => update({ autostart: event.target.checked }));
 
 /* The content scrolls between the title bar and the dock and fades out at an edge only where more

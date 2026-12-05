@@ -36,7 +36,9 @@ Zuschnitt der Regel sind ein *(Vorschlag)*.
 
 - Die App tippt ausschließlich transkribierten Text, nie über die Zwischenablage, und
   löst Enter nur aus, wenn die Einstellung „Enter nach dem Abschicken“ eingeschaltet
-  ist. *(Vorschlag)*
+  ist. *(Vorschlag)* Nur wenn die Einstellung „In die Zwischenablage kopieren“
+  eingeschaltet ist, legt sie am Ende des Diktats zusätzlich den ganzen Text in die
+  Zwischenablage.
 - Text landet nur in dem Fenster, für das er gedacht ist; wie die App das sicherstellt,
   ist offen: [OFFEN: Soll die App das Zielfenster beim Start merken und das Tippen
   anhalten, wenn der Fokus wechselt?]
@@ -194,6 +196,15 @@ Ausweichlösung, die ihren Zweck aushebelt.
   beschrieben.
 - **Enter nach dem Abschicken:** Als Einstellung, im Wortlaut der Produktvision
   verlangt; standardmäßig aus. *(Vorschlag)*
+- **Zwischenablage:** Im Wortlaut des Projektverantwortlichen am 05.12.2026: „Da
+  sollte man am besten noch einen Schalter anschalten können, ob es gleichzeitig auch
+  in die Zwischenablage oder so kopiert werden können soll“ und „Ganz am Ende erst.
+  Also das ist quasi so eine zusätzliche Einstellung, die man quasi anmachen kann, ob
+  es halt quasi in die Zwischenablage kopiert werden darf.“ Daraus: die Einstellung
+  „In die Zwischenablage kopieren“, standardmäßig aus. Ist sie an, legt die App nach
+  dem Diktat den ganzen erkannten Text einmal in die Zwischenablage, zusätzlich zum
+  Tippen; eingefügt wird darüber nie. Windows kann den Text dann im Verlauf der
+  Zwischenablage behalten.
 - **Datenhaltung:** Einstellungen als JSON unter
   `%APPDATA%\local.transcribber.app\settings.json`; der Ordnername folgt dem
   `identifier` aus `src-tauri/tauri.conf.json`. *(Vorschlag)*
@@ -708,8 +719,9 @@ zutreffende Punkte werden mit Grund markiert.
    geprüft; berührte feste Projektentscheidungen sind abgestimmt.
 8. Alles, was die Arbeit vorübergehend angelegt hat, ist aufgeräumt.
 9. Das Diktat wurde in Windows Terminal und in einem Texteditor geprüft: Text kommt
-   vollständig an, die Zwischenablage ist unverändert, Enter nur bei eingeschalteter
-   Einstellung. *(Vorschlag)*
+   vollständig an, die Zwischenablage ist unverändert, solange „In die Zwischenablage
+   kopieren“ aus ist, und enthält sonst danach genau den ganzen Text, Enter nur bei
+   eingeschalteter Einstellung. *(Vorschlag)*
 10. Abgelaufene oder fehlende Anmeldung, fehlendes Netz und fehlendes Mikrofon zeigen
     je eine Meldung mit dem nächsten Schritt. *(Vorschlag)*
 11. Bei Änderungen am heißen Pfad ist die Verzögerung vom Satzende bis zum Tippen

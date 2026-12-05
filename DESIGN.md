@@ -104,8 +104,9 @@ All values are in `ui/tokens.css` with a comment; the ones that carry a decision
   height, then the route tint mixed in at 24 % (60 % height), 56 % (77 %), 86 % (91 %) and fully at
   the bottom, after the riff's samples at y850 to y1300. `--card-edge-top` (white 14 %) is the
   lighter top edge, the bottom rim is 2 px of `--tint-rim` mixed with `--tint-glow`.
-- **Text:** `--text` #f6f5f8, `--text-2` #d4d0d8 (hints, chip), `--text-3` #aeaab3 (section titles,
-  plus signs), `--dock-text` #ebe8ee (unchosen segments and the status, on the fully tinted dock),
+- **Text:** `--text` #f6f5f8, `--text-2` #d4d0d8 (hints, chip), `--text-3` #b6b2bb (section titles,
+  plus signs; lightened from #aeaab3 on 2026-12-05, the darkest value of the same tint that keeps
+  every text-3 use at 4.6:1 or more, after the clipboard switch moved "General" lower on the card), `--dock-text` #ebe8ee (unchosen segments and the status, on the fully tinted dock),
   `--error` #ffd5cc.
 - **Controls:** outlined capsules (`--control-line` white 50 %, `--control` white 6 %), switch off
   `--track-off` #2f2e33 with a 1.5 px `--track-line` (white 42 %), on in `--accent`, thumb
@@ -152,31 +153,33 @@ the same render with all text made transparent inside the line's box, the worst 
 both routes, top and scrolled to the bottom, English and German, 560 x 760 at 125 % and 500 x 600 at
 150 %. Floor 4.5:1 for text (all text here is under 18.66 px bold or 24 px, so the body floor
 applies throughout), 3:1 for control boundaries. Raw data:
-`.harness/runs/2026-12-05-ui-redesign/evidence/n1/ac12-contrast.json`.
+`.harness/runs/2026-12-05-clipboard-copy/evidence/preview/ac12-contrast.json` (measured
+2026-12-05 with the clipboard switch in place; the redesign's first measurement is in
+`.harness/runs/2026-12-05-ui-redesign/evidence/n1/ac12-contrast.json`).
 
 | Route | Text | Colour | Worst background pixel | Ratio |
 | --- | --- | --- | --- | --- |
-| Claude Code | Change button label | #f6f5f8 | #2b2a2e | 13.12 |
-| Claude Code | Keycap label (19 px) | #f6f5f8 | #38373d | 10.85 |
+| Claude Code | Change button label | #f6f5f8 | #2a292d | 13.30 |
+| Claude Code | Keycap label (19 px) | #f6f5f8 | #38373c | 10.86 |
 | Claude Code | Mode chip | #d4d0d8 | #1c1b1f | 11.27 |
-| Claude Code | Plus between keycaps | #aeaab3 | #1e1d21 | 7.34 |
+| Claude Code | Plus between keycaps | #b6b2bb | #1e1d21 | 8.04 |
 | Claude Code | Route name | #f6f5f8 | #1c1b1f | 15.77 |
 | Claude Code | Row hint (12 px) | #d4d0d8 | #48322e | 7.80 |
 | Claude Code | Row label / unchosen segment label | #ebe8ee | #73483c | 6.36 |
 | Claude Code | Save status / error in the dock (12 px) | #ffd5cc | #623f37 | 6.84 |
-| Claude Code | Section title (12 px, semibold) | #aeaab3 | #432f2d | 5.47 |
-| Claude Code | Select value | #f6f5f8 | #57403c | 8.77 |
+| Claude Code | Section title (12 px, semibold) | #b6b2bb | #4f3531 | 5.34 |
+| Claude Code | Select value | #f6f5f8 | #634640 | 7.79 |
 | Claude Code | Sign-in line | #d4d0d8 | #1c1b1f | 11.27 |
-| Codex | Change button label | #f6f5f8 | #2b2a2e | 13.12 |
-| Codex | Keycap label (19 px) | #f6f5f8 | #38373d | 10.85 |
+| Codex | Change button label | #f6f5f8 | #2a292d | 13.30 |
+| Codex | Keycap label (19 px) | #f6f5f8 | #38373c | 10.86 |
 | Codex | Mode chip | #d4d0d8 | #1c1b1f | 11.27 |
-| Codex | Plus between keycaps | #aeaab3 | #1e1d21 | 7.34 |
+| Codex | Plus between keycaps | #b6b2bb | #1e1d21 | 8.04 |
 | Codex | Route name | #f6f5f8 | #1c1b1f | 15.77 |
 | Codex | Row hint (12 px) | #d4d0d8 | #2e4341 | 6.92 |
 | Codex | Row label / unchosen segment label | #ebe8ee | #416b64 | 4.93 |
 | Codex | Save status / error in the dock (12 px) | #ffd5cc | #375a55 | 5.68 |
-| Codex | Section title (12 px, semibold) | #aeaab3 | #2c3e3d | 4.94 |
-| Codex | Select value | #f6f5f8 | #3b514f | 7.81 |
+| Codex | Section title (12 px, semibold) | #b6b2bb | #304946 | 4.65 |
+| Codex | Select value | #f6f5f8 | #405c58 | 6.69 |
 | Codex | Sign-in line | #d4d0d8 | #1c1b1f | 11.27 |
 
 Control boundaries (the line or fill of a control against the card right outside it; for a 1 px
@@ -184,18 +187,18 @@ line, the brightest pixel of the two device pixel rows it covers):
 
 | Route | Boundary | Control | Card outside | Ratio |
 | --- | --- | --- | --- | --- |
-| Claude Code | button: outline | #7b7a7d | #201e23 | 3.87 |
+| Claude Code | button: outline | #7b7a7c | #1e1d22 | 3.92 |
 | Claude Code | chosen segment: white pill | #fbfafc | #613e35 | 8.97 |
 | Claude Code | mode chip: outline | #8e8d8f | #1c1b1f | 5.19 |
 | Claude Code | select: outline | #706f72 | #1c1b1f | 3.43 |
 | Claude Code | switch off: track line | #858588 | #362828 | 3.83 |
 | Claude Code | switch on: track | #d97757 | #553833 | 3.36 |
-| Codex | button: outline | #7b7a7d | #201e23 | 3.87 |
+| Codex | button: outline | #7b7a7c | #1e1d22 | 3.92 |
 | Codex | chosen segment: white pill | #fbfafc | #365954 | 7.44 |
 | Codex | mode chip: outline | #8e8d8f | #1c1b1f | 5.19 |
 | Codex | select: outline | #706f72 | #1c1b1f | 3.43 |
 | Codex | switch off: track line | #858588 | #263333 | 3.56 |
-| Codex | switch on: track | #3fae8c | #324f4b | 3.25 |
+| Codex | switch on: track | #3fae8c | #324e4b | 3.29 |
 
 Computed from tokens (no varying background):
 

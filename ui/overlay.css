@@ -146,6 +146,8 @@ body[data-phase="done"] .state::before {
   border-bottom: 1.75px solid var(--ok);
   transform: rotate(-45deg);
 }
+/* A notice after the end (the text was not copied) is not a success: no check mark. */
+body[data-phase="done"] .state.notice::before { content: none; }
 
 /* Errors: the pill becomes a rounded slab with the message (up to four lines, or three when the
    untyped text follows on its own lines, quieter and smaller, up to two). */

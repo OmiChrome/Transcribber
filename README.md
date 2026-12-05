@@ -1,6 +1,6 @@
 # Transcribber
 
-Transcribber is a small Windows tray app for dictation. You press a hotkey, talk, and press it again. What you said is typed into the window you started in, whether that is a terminal, a browser, an editor or a chat box. It types the text like a keyboard would, so your clipboard stays untouched and your window keeps the focus.
+Transcribber is a small Windows tray app for dictation. You press a hotkey, talk, and press it again. What you said is typed into the window you started in, whether that is a terminal, a browser, an editor or a chat box. It types the text like a keyboard would, so your window keeps the focus and your clipboard stays untouched, unless you turn on "Copy to clipboard" (see [Using it](#using-it)).
 
 <p align="center">
   <img src="docs/screenshots/dictation-bar.png" width="640" alt="The dictation pill at the bottom of the screen while Claude listens: level bars, recognised words in bold, words still being recognised in grey">
@@ -72,12 +72,13 @@ The hotkey can be a combination or a single key such as F9, Pause or Numpad 0. A
 
 Text only goes into the window that was active when you pressed the hotkey. If you switch to another window, typing pauses and catches up once you are back. After you stop, Transcribber waits up to 10 seconds for you to return to that window (pressing the hotkey ends the wait). If some text could not be typed, the bar shows the end of it for a few seconds.
 
-Three switches in the settings window change what happens with the text:
+Four switches in the settings window change what happens with the text:
 
 | Switch (German label) | What it does |
 | --- | --- |
-| "Sätze live eintippen" (type sentences live) | On by default: each sentence is typed as soon as it is recognised. Off: everything is typed when you stop. |
-| "Danach Enter drücken" (press Enter afterwards) | Presses Enter after the last sentence, which sends a chat message or runs a terminal command. Off by default. |
+| "Beim Sprechen tippen" (type while speaking) | On by default: each sentence is typed as soon as it is recognised. Off: everything is typed when you stop. |
+| "Zum Schluss Enter drücken" (press Enter when done) | Presses Enter after the last sentence, which sends a chat message or runs a terminal command. Off by default. |
+| "In die Zwischenablage kopieren" (copy to clipboard) | Off by default. On: when a dictation ends, after the typing and the Enter, the whole recognised text is also put into the clipboard once, including text that could not be typed. The text is still typed, never pasted. Windows may keep the copied text in its clipboard history (Win+V). If another app holds the clipboard, the bar says the text was not copied. |
 | "Mit Windows starten" (start with Windows) | Starts Transcribber when you sign in to Windows. On by default. |
 
 A left click on the tray icon opens the settings. The right-click menu can also start and stop a recording and quit the app. Starting Transcribber a second time opens the settings of the copy that is already running.
@@ -86,7 +87,7 @@ A left click on the tray icon opens the settings. The right-click menu can also 
 
 While you dictate, your audio goes to Anthropic (Claude route) or OpenAI (Codex route), and nowhere else. On the Codex route, OpenAI's reply says that it keeps the uploaded audio for 30 days. Transcribber itself keeps no recordings and no transcripts.
 
-On your PC it writes two folders: its settings in `%APPDATA%\local.transcribber.app` and the data of its built-in browser view (WebView2) in `%LOCALAPPDATA%\local.transcribber.app`. Neither holds audio or dictated text.
+On your PC it writes two folders: its settings in `%APPDATA%\local.transcribber.app` and the data of its built-in browser view (WebView2) in `%LOCALAPPDATA%\local.transcribber.app`. Neither holds audio or dictated text. With "Copy to clipboard" on, the last dictation stays in the Windows clipboard until something else is copied, and Windows may keep it in its clipboard history.
 
 Both routes use the endpoints that Claude Code and the Codex CLI use internally for their own voice input. They are not public APIs and are not documented, so a change on either side can break a route until Transcribber is updated. Whether the terms of Anthropic and OpenAI allow this use has not been checked. The [research notes](docs/research/2026-12-03-transcription-endpoints.md) describe how the endpoints work.
 
@@ -106,7 +107,7 @@ You need Rust with the MSVC toolchain. Node.js is only needed to build the insta
 ```powershell
 cd src-tauri
 cargo test                     # unit tests
-cargo run -- --dry-run         # debug build: runs everything, but never types and never presses Enter
+cargo run -- --dry-run         # debug build: runs everything, but never types, never presses Enter and never touches the clipboard
 cargo build --release          # target\release\transcribber.exe
 ```
 
@@ -156,6 +157,7 @@ gh attestation verify Transcribber_<version>_x64-setup.exe --repo maystudios/Tra
 | `src-tauri/src/providers/claude.rs` | Claude voice stream client |
 | `src-tauri/src/providers/codex.rs` | cuts speech at pauses and sends each sentence to Codex in order |
 | `src-tauri/src/inject.rs` | types text and presses Enter through Windows input |
+| `src-tauri/src/clipboard.rs` | puts the whole text into the clipboard when "Copy to clipboard" is on |
 | `src-tauri/src/overlay.rs` | the bar at the bottom of the screen, which never takes the focus |
 | `src-tauri/src/chrome.rs` | rounded window corners |
 | `src-tauri/src/autostart.rs` | the autostart entry in the registry |

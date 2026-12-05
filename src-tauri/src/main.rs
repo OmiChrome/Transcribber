@@ -4,6 +4,7 @@ mod audio;
 mod auth;
 mod autostart;
 mod chrome;
+mod clipboard;
 mod i18n;
 mod inject;
 mod overlay;
@@ -28,7 +29,8 @@ use crate::i18n::{text, Language};
 use crate::session::Phase;
 use crate::settings::Settings;
 
-/// Command-line flag for testing: everything runs, but nothing is typed and Enter is never pressed.
+/// Command-line flag for testing: everything runs, but nothing is typed, Enter is never pressed and
+/// the clipboard is never touched.
 const DRY_RUN_FLAG: &str = "--dry-run";
 /// Tells both windows the new string table after the app language changed.
 const LANGUAGE_EVENT: &str = "app://language";

@@ -1,4 +1,5 @@
-//! One dictation: hotkey → capture → route → typing → optional Enter.
+//! One dictation: hotkey → capture → route → typing → optional Enter → optional copy to the
+//! clipboard.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -7,6 +8,7 @@ use tauri::{AppHandle, Manager};
 use tokio::sync::mpsc::{self, UnboundedReceiver};
 
 use crate::audio::{self, Capture};
+use crate::clipboard;
 use crate::i18n;
 use crate::inject::{self, Stop, WindowId};
 use crate::overlay::{self, View};
@@ -30,6 +32,10 @@ const ENTER_TARGET_LOST: &str = "typing.enterSkipped";
 const BLOCKED: &str = "typing.blocked";
 const WAITING_FOR_TARGET: &str = "overlay.switchBack";
 const PICK_TARGET: &str = "overlay.pickTarget";
+const NOT_COPIED: &str = "overlay.notCopied";
+/// How long the overlay stays after a dictation that ended with a notice instead of an error, so
+/// the notice can be read.
+const NOTICE_LINGER: Duration = Duration::from_millis(4_000);
 
 /// Number of the latest session; a finished session only hides the overlay if no newer one started.
 static SESSION: AtomicU64 = AtomicU64::new(0);
@@ -117,6 +123,7 @@ fn start(app: AppHandle, target: Option<WindowId>) {
                 session,
                 provider,
                 Some((message, None)),
+                None,
                 String::new(),
             ));
             return;
@@ -379,34 +386,13 @@ async fn consume(
     }
 
     stop_capture(&app);
-    // The end gets TARGET_GRACE in total to find its window, also if it is lost while typing.
-    let deadline = Instant::now() + TARGET_GRACE;
-    // Text that was recognised before a route error is still typed; Enter is not pressed then.
-    while !out.typing_blocked {
-        match out.flush().await {
-            Ok(Flush::Done) => break,
-            Ok(Flush::Waiting) => {
-                show_waiting(&app, provider, &out);
-                if !out.wait_for_target(deadline).await {
-                    out.error.get_or_insert(i18n::text(TARGET_LOST));
-                    break;
-                }
-            }
-            Err(message) => {
-                out.error.get_or_insert(message);
-                break;
-            }
-        }
-    }
-    if settings.press_enter && out.error.is_none() && !out.committed.is_empty() {
-        if out.active_target().is_none() {
-            show_waiting(&app, provider, &out);
-            out.wait_for_target(deadline).await;
-        }
-        if let Err(message) = out.press_enter().await {
-            out.error = Some(message);
-        }
-    }
+    let mut steps = Live {
+        app: &app,
+        provider,
+        out: &mut out,
+        deadline: Instant::now() + TARGET_GRACE,
+    };
+    let notice = end(&mut steps, &settings, clipboard::WindowsClipboard).await;
     let error = out
         .error
         .take()
@@ -416,9 +402,101 @@ async fn consume(
         session,
         provider,
         error,
+        notice,
         tail(&out.committed, OVERLAY_TAIL),
     )
     .await;
+}
+
+/// The steps that end a dictation once the route is done. A trait so tests can check their order
+/// and conditions without typing into a real window.
+trait Ending {
+    /// The whole text, what is still held and any error so far.
+    fn output(&self) -> &Output;
+    /// Types what is still held, waiting for the target window if needed; records any error.
+    async fn type_rest(&mut self);
+    /// Presses Enter in the target window; records any error.
+    async fn press_enter(&mut self);
+}
+
+/// Ends a dictation in this order: types what is still held, presses Enter if that setting is on,
+/// then puts the whole text into the clipboard once if that setting is on. Returns the overlay
+/// notice (a message key) when the copy failed; what was typed and any error stay as they are.
+async fn end(
+    steps: &mut impl Ending,
+    settings: &Settings,
+    writer: impl clipboard::Writer + Send + 'static,
+) -> Option<&'static str> {
+    // Text recognised before a route error is still typed; Enter is not pressed then.
+    steps.type_rest().await;
+    let out = steps.output();
+    if settings.press_enter && out.error.is_none() && !out.committed.is_empty() {
+        steps.press_enter().await;
+    }
+    // The whole text as typed or meant to be typed, including text an error kept from being
+    // typed. A dry run never touches the clipboard.
+    let out = steps.output();
+    if !settings.copy_to_clipboard || out.dry_run || out.committed.is_empty() {
+        return None;
+    }
+    let text = out.committed.clone();
+    let copied = blocking(move || {
+        clipboard::write_with_retry(&writer, &text, Instant::now, std::thread::sleep)
+    })
+    .await
+    .and_then(|result| result);
+    match copied {
+        Ok(()) => None,
+        Err(cause) => {
+            eprintln!("dictation not copied to the clipboard: {cause}");
+            Some(NOT_COPIED)
+        }
+    }
+}
+
+/// The real end of a dictation: types into the target window and tells the user in the overlay
+/// while it waits for that window.
+struct Live<'a> {
+    app: &'a AppHandle,
+    provider: Provider,
+    out: &'a mut Output,
+    /// The end gets TARGET_GRACE in total to find its window, also if it is lost while typing.
+    deadline: Instant,
+}
+
+impl Ending for Live<'_> {
+    fn output(&self) -> &Output {
+        self.out
+    }
+
+    async fn type_rest(&mut self) {
+        while !self.out.typing_blocked {
+            match self.out.flush().await {
+                Ok(Flush::Done) => break,
+                Ok(Flush::Waiting) => {
+                    show_waiting(self.app, self.provider, self.out);
+                    if !self.out.wait_for_target(self.deadline).await {
+                        self.out.error.get_or_insert(i18n::text(TARGET_LOST));
+                        break;
+                    }
+                }
+                Err(message) => {
+                    self.out.error.get_or_insert(message);
+                    break;
+                }
+            }
+        }
+    }
+
+    async fn press_enter(&mut self) {
+        if self.out.active_target().is_none() {
+            show_waiting(self.app, self.provider, self.out);
+            self.out.wait_for_target(self.deadline).await;
+        }
+        if let Err(message) = self.out.press_enter().await {
+            self.out.error = Some(message);
+        }
+    }
 }
 
 /// Tells the user in the overlay that the end of the dictation waits for the target window.
@@ -431,22 +509,29 @@ fn show_waiting(app: &AppHandle, provider: Provider, out: &Output) {
 
 /// Ends the session, shows the result or the error briefly, then hides the overlay
 /// unless a new dictation has started in the meantime. An error comes with the line of untyped
-/// text, if any.
+/// text, if any; a notice (a failed copy) replaces the state label and keeps the rest as it is.
 async fn finish(
     app: AppHandle,
     session: u64,
     provider: Provider,
     error: Option<(String, Option<String>)>,
+    notice: Option<&'static str>,
     text: String,
 ) {
     let (view, linger) = match error {
         Some((message, untyped)) => (
-            View::error(provider, message, untyped),
+            View::error(provider, message, untyped).with_notice(notice),
             Duration::from_millis(6_000),
         ),
         None => (
-            View::new("done", provider).with_text(text, String::new()),
-            Duration::from_millis(700),
+            View::new("done", provider)
+                .with_text(text, String::new())
+                .with_notice(notice),
+            if notice.is_some() {
+                NOTICE_LINGER
+            } else {
+                Duration::from_millis(700)
+            },
         ),
     };
     // Emit before going idle, so a new session's first view always arrives after this one.
@@ -481,6 +566,168 @@ pub fn tail(text: &str, max_chars: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::{Arc, Mutex};
+
+    type Log = Arc<Mutex<Vec<String>>>;
+
+    /// Records the end steps instead of typing; never calls into inject.rs.
+    struct FakeEnding {
+        out: Output,
+        log: Log,
+        /// Typing fails with this error and leaves the text held, as when the window was lost.
+        typing_error: Option<String>,
+    }
+
+    impl Ending for FakeEnding {
+        fn output(&self) -> &Output {
+            &self.out
+        }
+
+        async fn type_rest(&mut self) {
+            self.log.lock().unwrap().push("type".to_owned());
+            match self.typing_error.take() {
+                Some(message) => {
+                    self.out.error.get_or_insert(message);
+                }
+                None => self.out.held.clear(),
+            }
+        }
+
+        async fn press_enter(&mut self) {
+            self.log.lock().unwrap().push("enter".to_owned());
+        }
+    }
+
+    /// A clipboard writer that records each attempt in the same log; never touches the real
+    /// clipboard. A busy one fails every attempt, as if another app held the clipboard.
+    #[derive(Clone)]
+    struct FakeClipboard {
+        log: Log,
+        busy: bool,
+    }
+
+    impl clipboard::Writer for FakeClipboard {
+        fn write_text(&self, text: &str) -> Result<(), String> {
+            self.log.lock().unwrap().push(format!("copy {text}"));
+            if self.busy {
+                Err("held by another app".to_owned())
+            } else {
+                Ok(())
+            }
+        }
+    }
+
+    /// Runs the end of a dictation over `pieces` with the fakes; returns the log, the notice and
+    /// the output afterwards.
+    fn run_end(
+        pieces: &[&str],
+        settings: Settings,
+        dry_run: bool,
+        typing_error: Option<&str>,
+        busy: bool,
+    ) -> (Vec<String>, Option<&'static str>, Output) {
+        let log = Log::default();
+        let mut out = Output::new(None, dry_run, true);
+        for piece in pieces {
+            out.add(piece);
+        }
+        let mut steps = FakeEnding {
+            out,
+            log: log.clone(),
+            typing_error: typing_error.map(str::to_owned),
+        };
+        let writer = FakeClipboard {
+            log: log.clone(),
+            busy,
+        };
+        let notice = tauri::async_runtime::block_on(end(&mut steps, &settings, writer));
+        let entries = log.lock().unwrap().clone();
+        (entries, notice, steps.out)
+    }
+
+    fn with(copy_to_clipboard: bool, press_enter: bool) -> Settings {
+        Settings {
+            copy_to_clipboard,
+            press_enter,
+            ..Settings::default()
+        }
+    }
+
+    const PIECES: [&str; 2] = ["Hallo Welt.", "Zweiter Satz."];
+
+    #[test]
+    fn the_whole_text_is_copied_once_after_typing_and_enter() {
+        let (log, notice, _) = run_end(&PIECES, with(true, true), false, None, false);
+        assert_eq!(log, ["type", "enter", "copy Hallo Welt. Zweiter Satz."]);
+        assert_eq!(notice, None);
+    }
+
+    #[test]
+    fn without_enter_the_copy_follows_typing() {
+        let (log, notice, _) = run_end(&PIECES, with(true, false), false, None, false);
+        assert_eq!(log, ["type", "copy Hallo Welt. Zweiter Satz."]);
+        assert_eq!(notice, None);
+    }
+
+    #[test]
+    fn an_empty_dictation_is_not_copied() {
+        let (log, notice, _) = run_end(&["  "], with(true, true), false, None, false);
+        assert!(
+            !log.iter().any(|entry| entry.starts_with("copy")),
+            "the clipboard writer was called: {log:?}"
+        );
+        assert_eq!(notice, None);
+    }
+
+    #[test]
+    fn nothing_is_copied_when_the_setting_is_off() {
+        let (log, notice, _) = run_end(&PIECES, with(false, true), false, None, false);
+        assert_eq!(log, ["type", "enter"]);
+        assert_eq!(notice, None);
+    }
+
+    #[test]
+    fn a_dry_run_never_copies() {
+        let (log, notice, _) = run_end(&PIECES, with(true, true), true, None, false);
+        assert_eq!(log, ["type", "enter"]);
+        assert_eq!(notice, None);
+    }
+
+    #[test]
+    fn text_an_error_kept_from_being_typed_is_copied_too() {
+        let (log, notice, out) = run_end(
+            &PIECES,
+            with(true, true),
+            false,
+            Some("Window no longer active."),
+            false,
+        );
+        // No Enter after an error, but the copy still holds the whole text.
+        assert_eq!(log, ["type", "copy Hallo Welt. Zweiter Satz."]);
+        assert_eq!(notice, None);
+        assert_eq!(out.error.as_deref(), Some("Window no longer active."));
+    }
+
+    #[test]
+    fn a_failed_copy_gives_the_notice_and_keeps_text_and_error() {
+        let (log, notice, out) = run_end(
+            &PIECES,
+            with(true, false),
+            false,
+            Some("Window no longer active."),
+            true,
+        );
+        assert_eq!(notice, Some(NOT_COPIED));
+        let copies = log.iter().filter(|entry| entry.starts_with("copy")).count();
+        // Real time here: how many attempts fit into the 500 ms depends on the system.
+        assert!(
+            copies > 1,
+            "a busy clipboard is tried again before the notice: {log:?}"
+        );
+        assert_eq!(out.error.as_deref(), Some("Window no longer active."));
+        assert_eq!(out.committed, "Hallo Welt. Zweiter Satz.");
+        assert_eq!(out.held, "Hallo Welt. Zweiter Satz.");
+    }
 
     #[test]
     fn first_piece_has_no_leading_space() {
