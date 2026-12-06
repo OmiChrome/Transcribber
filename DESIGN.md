@@ -109,7 +109,8 @@ All values are in `ui/tokens.css` with a comment; the ones that carry a decision
   every text-3 use at 4.6:1 or more, after the clipboard switch moved "General" lower on the card), `--dock-text` #ebe8ee (unchosen segments and the status, on the fully tinted dock),
   `--error` #ffd5cc.
 - **Controls:** outlined capsules (`--control-line` white 50 %, `--control` white 6 %), switch off
-  `--track-off` #2f2e33 with a 1.5 px `--track-line` (white 42 %), on in `--accent`, thumb
+  `--track-off` #2f2e33 with a 1.5 px `--track-line` (white 53 %; 42 % before 2026-12-05, see
+  "Contrast"), on in `--accent`, thumb
   `--thumb` #f4f3f6; keycaps `--key-face` #3b3a40 to #2b2a2f with a light top edge and a dark
   base; segment pill `--segment-pill` #fbfafc with `--on-pill` #18171a text.
 - **Shape:** rows `--radius-row` 12 px, keycaps `--radius-key` 10 px, everything else a capsule

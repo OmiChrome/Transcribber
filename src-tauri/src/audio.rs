@@ -34,6 +34,16 @@ impl Capture {
     pub fn stop(self) {
         drop(self.stop_tx);
     }
+
+    /// A capture without a device, for tests of the session's state changes.
+    #[cfg(test)]
+    pub fn idle() -> Self {
+        let (stop_tx, _stop_rx) = std_mpsc::channel();
+        Self {
+            stop_tx,
+            _thread: std::thread::spawn(|| {}),
+        }
+    }
 }
 
 /// Starts capturing on its own thread (cpal streams are not `Send`). Returns once the stream runs.

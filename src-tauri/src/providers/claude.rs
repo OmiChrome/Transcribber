@@ -57,6 +57,39 @@ fn parse(raw: &str) -> ServerMessage {
     }
 }
 
+/// The utterance being recognised: every text the server sends is an interim, and an endpoint (or
+/// the end of the stream) makes the latest text final.
+#[derive(Default)]
+pub(crate) struct Utterance {
+    pending: String,
+}
+
+impl Utterance {
+    fn text(&mut self, text: String) -> Option<Event> {
+        if text.is_empty() {
+            return None;
+        }
+        self.pending.clone_from(&text);
+        Some(Event::Interim(text))
+    }
+
+    /// The final result, if anything was recognised since the last one.
+    pub(crate) fn endpoint(&mut self) -> Option<Event> {
+        (!self.pending.is_empty()).then(|| Event::Final(std::mem::take(&mut self.pending)))
+    }
+
+    /// The event one stored server text frame gives, as `run` handles it (tests replay recorded
+    /// streams with it).
+    #[cfg(test)]
+    pub(crate) fn server_text(&mut self, raw: &str) -> Option<Event> {
+        match parse(raw) {
+            ServerMessage::Text(text) => self.text(text),
+            ServerMessage::Endpoint => self.endpoint(),
+            ServerMessage::Error(_) | ServerMessage::Other => None,
+        }
+    }
+}
+
 /// Sends one frame; false if it failed or did not complete within SEND_TIMEOUT.
 async fn send<S: Sink<Message> + Unpin>(sink: &mut S, message: Message) -> bool {
     matches!(timeout(SEND_TIMEOUT, sink.send(message)).await, Ok(Ok(())))
@@ -150,7 +183,7 @@ pub async fn run(mut audio: AudioRx, events: EventTx, language: String) {
     let safety = sleep(Duration::from_secs(24 * 60 * 60));
     let idle = sleep(Duration::from_secs(24 * 60 * 60));
     tokio::pin!(safety, idle);
-    let mut pending = String::new();
+    let mut utterance = Utterance::default();
     let mut closing = false;
 
     loop {
@@ -177,16 +210,15 @@ pub async fn run(mut audio: AudioRx, events: EventTx, language: String) {
                 match message {
                     Some(Ok(Message::Text(raw))) => match parse(&raw) {
                         ServerMessage::Text(text) => {
-                            if !text.is_empty() {
-                                pending.clone_from(&text);
-                                let _ = events.send(Event::Interim(text));
+                            if let Some(event) = utterance.text(text) {
+                                let _ = events.send(event);
                             }
                         }
                         // After CloseStream, backlogged audio can still produce several utterances,
                         // so the loop ends on the server's close or the finalize timers, not here.
                         ServerMessage::Endpoint => {
-                            if !pending.is_empty() {
-                                let _ = events.send(Event::Final(std::mem::take(&mut pending)));
+                            if let Some(event) = utterance.endpoint() {
+                                let _ = events.send(event);
                             }
                         }
                         ServerMessage::Error(message) => {
@@ -222,8 +254,8 @@ pub async fn run(mut audio: AudioRx, events: EventTx, language: String) {
     }
 
     // Whatever was recognised but not yet confirmed is still the best result we have.
-    if !pending.is_empty() {
-        let _ = events.send(Event::Final(pending));
+    if let Some(event) = utterance.endpoint() {
+        let _ = events.send(event);
     }
     let _ = timeout(CLOSE_TIMEOUT, sink.close()).await;
 }

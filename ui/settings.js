@@ -36,11 +36,25 @@ const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 // the old keycaps to press away when a recording starts.
 const SWAP_OUT_MS = 140;
 
+// The two shortcuts: the first one, and the optional second one that records from its own
+// microphone. Both use the same capture control; field is the settings field of each.
+const SLOTS = {
+  first: { field: "hotkey", keys: "hotkey-keys", change: "hotkey-change", message: "hotkey-message" },
+  second: { field: "secondHotkey", keys: "second-keys", change: "second-change", message: "second-message" },
+};
+const SLOT_NAMES = Object.keys(SLOTS);
+// Each microphone select: the settings field, the select and its hint.
+const MICROPHONES = [
+  { field: "microphone", select: "microphone", hint: "microphone-hint" },
+  { field: "secondMicrophone", select: "second-microphone", hint: "second-microphone-hint" },
+];
+
 let settings = null;
-let capturing = false;
+// The slot whose shortcut is being recorded, or null.
+let capturing = null;
 // Shown messages, kept as {key, params} so they follow a language change; a plain string is a
 // message from the Rust side, already in the language it was made in.
-let hotkeyMessage = { text: "", kind: "" };
+const hotkeyMessages = { first: { text: "", kind: "" }, second: { text: "", kind: "" } };
 let statusMessage = { text: "", kind: "" };
 let microphoneFailure = false;
 let authFailure = false;
@@ -111,7 +125,13 @@ function element(tag, className, text) {
   return node;
 }
 
-function renderKeys(parts, waiting = false) {
+/** The keys of a slot's saved shortcut; none for a second key that is not set. */
+function shortcutParts(slot) {
+  const value = settings[SLOTS[slot].field];
+  return value ? value.split("+") : [];
+}
+
+function renderKeys(slot, parts, waiting = false) {
   const nodes = [];
   parts.forEach((part, index) => {
     const key = element("kbd", "", keyLabel(part));
@@ -125,11 +145,12 @@ function renderKeys(parts, waiting = false) {
     nodes.push(step);
   });
   if (waiting) nodes.push(element("span", "waiting", parts.length ? "+ …" : t("hotkey.prompt")));
-  const box = byId("hotkey-keys");
+  else if (!parts.length) nodes.push(element("span", "unset", t("secondKey.unset")));
+  const box = byId(SLOTS[slot].keys);
   box.replaceChildren(...nodes);
   box.classList.remove("leaving");
   box.classList.toggle("capturing", waiting);
-  fitKeys();
+  fitKeys(slot);
 }
 
 // Keycap sizes from large to small; the shortcut stays on one line with the Change button.
@@ -137,8 +158,8 @@ const KEY_SIZES = ["large", "medium", "small"];
 
 /** Picks the largest keycaps that fit on one line; wraps (plus signs stay with their key) only if
     even the smallest do not fit. */
-function fitKeys() {
-  const box = byId("hotkey-keys");
+function fitKeys(slot) {
+  const box = byId(SLOTS[slot].keys);
   box.classList.remove("wrap");
   for (const size of KEY_SIZES) {
     box.dataset.size = size;
@@ -148,9 +169,9 @@ function fitKeys() {
 }
 
 /** message: {key, params} from the tables, a string from the Rust side, or "" for none. */
-function setHotkeyMessage(message, kind = "") {
-  hotkeyMessage = { text: message, kind };
-  const node = byId("hotkey-message");
+function setHotkeyMessage(slot, message, kind = "") {
+  hotkeyMessages[slot] = { text: message, kind };
+  const node = byId(SLOTS[slot].message);
   // Errors interrupt the screen reader, everything else waits its turn.
   node.setAttribute("role", kind === "error" ? "alert" : "status");
   node.textContent = message ? messageText(message) : "";
@@ -166,10 +187,14 @@ function setStatus(message, kind = "") {
   node.dataset.kind = kind;
 }
 
-/** The hotkey message after the Rust side said whether the hotkey is registered. */
-function showHotkeyState(registered) {
-  if (!registered) setHotkeyMessage({ key: "hotkey.unavailable" }, "error");
-  else if (hotkeyMessage.text?.key === "hotkey.unavailable") setHotkeyMessage("");
+/** The message of each key after the Rust side said whether it is registered
+    ({hotkeyOk, secondHotkeyOk}; a second key that is not set counts as registered). */
+function showHotkeyState(report) {
+  const registered = { first: report.hotkeyOk, second: report.secondHotkeyOk };
+  for (const slot of SLOT_NAMES) {
+    if (!registered[slot]) setHotkeyMessage(slot, { key: "hotkey.unavailable" }, "error");
+    else if (hotkeyMessages[slot].text?.key === "hotkey.unavailable") setHotkeyMessage(slot, "");
+  }
 }
 
 function modifiersOf(event) {
@@ -182,36 +207,40 @@ function modifiersOf(event) {
 }
 
 /** Only a problem gets a hint; a working microphone needs no words. */
-function microphoneHint(names) {
+function microphoneHint(names, chosen) {
   if (microphoneFailure) return t("mic.listFailed");
   if (names.length === 0) return t("mic.noneConnected");
-  if (settings.microphone && !names.includes(settings.microphone)) return t("mic.selectedMissing");
+  if (chosen && !names.includes(chosen)) return t("mic.selectedMissing");
   return "";
 }
 
 let microphoneNames = null;
 
+/** Both microphone selects, the first key's and the second key's, with the same list and hints. */
 function renderMicrophones() {
-  const hint = byId("microphone-hint");
-  if (microphoneNames === null) {
-    // The disabled select says it is loading, so it never shows as an empty capsule.
-    byId("microphone").replaceChildren(new Option(t("mic.loading"), ""));
-    hint.textContent = "";
-    hint.dataset.kind = "";
-    return;
+  for (const { field, select: selectId, hint: hintId } of MICROPHONES) {
+    const hint = byId(hintId);
+    const select = byId(selectId);
+    if (microphoneNames === null) {
+      // The disabled select says it is loading, so it never shows as an empty capsule.
+      select.replaceChildren(new Option(t("mic.loading"), ""));
+      hint.textContent = "";
+      hint.dataset.kind = "";
+      continue;
+    }
+    const chosen = settings[field];
+    const options = [new Option(t("mic.default"), "")];
+    for (const name of microphoneNames) options.push(new Option(name, name));
+    if (chosen && !microphoneNames.includes(chosen)) {
+      options.push(new Option(t("mic.notConnectedOption", { name: chosen }), chosen));
+    }
+    select.replaceChildren(...options);
+    select.value = chosen ?? "";
+    select.disabled = false;
+    const text = microphoneHint(microphoneNames, chosen);
+    hint.textContent = text;
+    hint.dataset.kind = text ? "error" : "";
   }
-  const select = byId("microphone");
-  const options = [new Option(t("mic.default"), "")];
-  for (const name of microphoneNames) options.push(new Option(name, name));
-  if (settings.microphone && !microphoneNames.includes(settings.microphone)) {
-    options.push(new Option(t("mic.notConnectedOption", { name: settings.microphone }), settings.microphone));
-  }
-  select.replaceChildren(...options);
-  select.value = settings.microphone ?? "";
-  select.disabled = false;
-  const text = microphoneHint(microphoneNames);
-  hint.textContent = text;
-  hint.dataset.kind = text ? "error" : "";
 }
 
 function render() {
@@ -222,7 +251,10 @@ function render() {
   byId("pressEnter").checked = settings.pressEnter;
   byId("copyToClipboard").checked = settings.copyToClipboard;
   byId("autostart").checked = settings.autostart;
-  if (!capturing) renderKeys(settings.hotkey.split("+"));
+  for (const slot of SLOT_NAMES) {
+    if (capturing !== slot) renderKeys(slot, shortcutParts(slot));
+  }
+  byId("second-remove").hidden = !settings.secondHotkey;
 }
 
 /* The route theme: the whole window's colours (data-route on the root), the segmented switcher
@@ -292,7 +324,7 @@ async function persist() {
     const report = await invoke("save_settings", { settings });
     setStatus({ key: "status.saved" });
     // An unchanged hotkey that another app holds does not stop the save; it is reported here.
-    showHotkeyState(report?.hotkeyOk ?? true);
+    showHotkeyState(report);
   } catch (error) {
     setStatus(errorMessage(error, "settings.saveFailed"), "error");
     // Back to what is stored, unless newer changes wait to be saved.
@@ -308,7 +340,7 @@ async function persist() {
 }
 
 function savesHeld() {
-  return capturing || busy;
+  return capturing !== null || busy;
 }
 
 function scheduleSave() {
@@ -364,25 +396,26 @@ function renderAuthFailure() {
   renderAuth("codex", { ok: false, detail });
 }
 
-/* Hotkey recording. The current global hotkey is released meanwhile, so it can be recorded too. */
+/* Hotkey recording, for either slot. Both global hotkeys are released meanwhile, so either can be
+   recorded too. */
 
-function setChangeButton(active) {
-  const button = byId("hotkey-change");
+function setChangeButton(slot, active) {
+  const button = byId(SLOTS[slot].change);
   button.textContent = t(active ? "hotkey.cancel" : "hotkey.change");
   button.classList.toggle("capturing", active);
 }
 
-async function startCapture() {
+async function startCapture(slot) {
   busy = true;
   let released = false;
   try {
-    // A waiting change is saved first: once the hotkey is released, saves wait for the end of
-    // the recording, so none can register the current hotkey again in the middle of it.
+    // A waiting change is saved first: once the hotkeys are released, saves wait for the end of
+    // the recording, so none can register the current hotkeys again in the middle of it.
     await flushSave(true);
     await invoke("set_hotkey_capture", { capturing: true });
     released = true;
   } catch (error) {
-    setHotkeyMessage(errorMessage(error, "hotkey.releaseFailed"), "error");
+    setHotkeyMessage(slot, errorMessage(error, "hotkey.releaseFailed"), "error");
   } finally {
     busy = false;
   }
@@ -390,58 +423,61 @@ async function startCapture() {
     flushSave();
     return;
   }
-  // Recording starts the moment the hotkey is released; the animation runs alongside.
-  capturing = true;
-  setChangeButton(true);
-  showEmptySlot();
-  setHotkeyMessage({ key: "hotkey.escToCancel" });
+  // Recording starts the moment the hotkeys are released; the animation runs alongside.
+  capturing = slot;
+  setChangeButton(slot, true);
+  showEmptySlot(slot);
+  setHotkeyMessage(slot, { key: "hotkey.escToCancel" });
   // Keys are recorded while the Change button has the focus; moving the focus away ends it.
-  const button = byId("hotkey-change");
+  const button = byId(SLOTS[slot].change);
   if (document.activeElement !== button) button.focus();
-  // The window may have lost the focus while the hotkey was being released.
-  if (!document.hasFocus()) endCapture({ key: "hotkey.focusLost" });
+  // The window may have lost the focus while the hotkeys were being released.
+  if (!document.hasFocus()) endCapture(slot, { key: "hotkey.focusLost" });
 }
 
 /** The empty slot that asks for the new shortcut. With motion the current keycaps press away
     first; a key pressed meanwhile is recorded and drawn at once (renderKeys ends the animation),
     and the slot then stays away. */
-function showEmptySlot() {
-  const box = byId("hotkey-keys");
+function showEmptySlot(slot) {
+  const box = byId(SLOTS[slot].keys);
   clearTimeout(slotTimer);
   if (reducedMotion.matches) {
-    renderKeys([], true);
+    renderKeys(slot, [], true);
     return;
   }
   box.classList.add("leaving");
   slotTimer = setTimeout(() => {
     slotTimer = 0;
-    if (capturing && box.classList.contains("leaving")) renderKeys([], true);
+    if (capturing === slot && box.classList.contains("leaving")) renderKeys(slot, [], true);
   }, SWAP_OUT_MS + 90);
 }
 
-async function endCapture(message = "", kind = "") {
-  capturing = false;
+async function endCapture(slot, message = "", kind = "") {
+  capturing = null;
   busy = true;
-  setChangeButton(false);
+  setChangeButton(slot, false);
   render();
-  setHotkeyMessage(message, kind);
+  setHotkeyMessage(slot, message, kind);
   try {
-    await invoke("set_hotkey_capture", { capturing: false });
+    // Both hotkeys are registered again; the report says which are.
+    const report = await invoke("set_hotkey_capture", { capturing: false });
+    if (report) showHotkeyState(report);
   } catch (error) {
-    setHotkeyMessage(errorMessage(error, "hotkey.unavailable"), "error");
+    setHotkeyMessage(slot, errorMessage(error, "hotkey.unavailable"), "error");
   } finally {
     busy = false;
   }
-  // Changes made during the recording are saved now that the hotkey is registered again.
+  // Changes made during the recording are saved now that the hotkeys are registered again.
   flushSave();
 }
 
-async function applyHotkey(hotkey, typesCharacter) {
-  capturing = false;
-  // No new recording can start until this one is saved and the hotkey is registered again.
+async function applyHotkey(slot, hotkey, typesCharacter) {
+  capturing = null;
+  // No new recording can start until this one is saved and the hotkeys are registered again.
   busy = true;
-  const previous = settings.hotkey;
-  settings = { ...settings, hotkey };
+  const field = SLOTS[slot].field;
+  const previous = settings[field];
+  settings = { ...settings, [field]: hotkey };
   // This save carries every change made during the recording as well.
   const waiting = dirty;
   dirty = false;
@@ -452,37 +488,38 @@ async function applyHotkey(hotkey, typesCharacter) {
     await invoke("save_settings", { settings });
     setStatus({ key: "status.saved" });
   } catch (error) {
-    settings = { ...settings, hotkey: previous };
+    settings = { ...settings, [field]: previous };
     dirty = waiting;
     message = errorMessage(error, "settings.saveFailed");
     kind = "error";
   }
-  await endCapture(message, kind);
+  await endCapture(slot, message, kind);
 }
 
 window.addEventListener("keydown", (event) => {
   if (!capturing) return;
+  const slot = capturing;
   const plain = !event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey;
   const noCommand = !event.ctrlKey && !event.altKey && !event.metaKey;
   // Keyboard users keep Tab and Shift+Tab for moving on, and Enter or Space for the focused
   // cancel button.
-  const onButton = event.target instanceof Element && event.target.closest("#hotkey-change");
+  const onButton = event.target instanceof Element && event.target.closest("#" + SLOTS[slot].change);
   if (noCommand && event.key === "Tab") return;
   // Keys are recorded only while the Change button has the focus.
   if (!onButton) {
-    endCapture({ key: "hotkey.unchanged" });
+    endCapture(slot, { key: "hotkey.unchanged" });
     return;
   }
   if (plain && onButton && (event.key === "Enter" || event.key === " ")) return;
   event.preventDefault();
   event.stopPropagation();
   if (event.key === "Escape" && plain) {
-    endCapture({ key: "hotkey.unchanged" });
+    endCapture(slot, { key: "hotkey.unchanged" });
     return;
   }
   const modifiers = modifiersOf(event);
   if (MODIFIER_KEYS.has(event.key)) {
-    renderKeys(modifiers, true);
+    renderKeys(slot, modifiers, true);
     return;
   }
   // Single keys are allowed too (owner decision 2026-12-03), e.g. Pause, F9 or Scroll Lock.
@@ -491,47 +528,59 @@ window.addEventListener("keydown", (event) => {
   const unmodified = !event.ctrlKey && !event.altKey && !event.metaKey;
   const typesCharacter = (unmodified || altGr)
     && (event.key.length === 1 || ["Dead", "Enter", "Backspace"].includes(event.key));
-  applyHotkey([...modifiers, event.code].join("+"), typesCharacter);
+  applyHotkey(slot, [...modifiers, event.code].join("+"), typesCharacter);
 }, true);
 
 window.addEventListener("keyup", (event) => {
   if (capturing && MODIFIER_KEYS.has(event.key)) {
     event.preventDefault();
-    renderKeys(modifiersOf(event), true);
+    renderKeys(capturing, modifiersOf(event), true);
   }
 }, true);
 
 // Clicking any other control ends the recording first, so its save cannot race with it.
 window.addEventListener("pointerdown", (event) => {
-  if (capturing && !event.target.closest("#hotkey-change")) {
-    endCapture({ key: "hotkey.unchanged" });
+  if (capturing && !event.target.closest("#" + SLOTS[capturing].change)) {
+    endCapture(capturing, { key: "hotkey.unchanged" });
   }
 }, true);
 
 window.addEventListener("blur", () => {
-  if (capturing) endCapture({ key: "hotkey.focusLost" });
+  if (capturing) endCapture(capturing, { key: "hotkey.focusLost" });
 });
 
-byId("hotkey-change").addEventListener("click", () => {
-  if (busy) return;
-  if (capturing) endCapture({ key: "hotkey.unchanged" });
-  else startCapture();
-});
+for (const slot of SLOT_NAMES) {
+  const button = byId(SLOTS[slot].change);
+  button.addEventListener("click", () => {
+    if (busy) return;
+    if (capturing === slot) endCapture(slot, { key: "hotkey.unchanged" });
+    else if (!capturing) startCapture(slot);
+  });
 
-// Tab moves the focus on and ends the recording, so Enter on the next control is not recorded.
-// When the whole window loses the focus, "blur" above says so instead.
-byId("hotkey-change").addEventListener("focusout", (event) => {
-  if (!capturing) return;
-  if (event.relatedTarget) {
-    endCapture({ key: "hotkey.unchanged" });
-    return;
-  }
-  // Focus went nowhere: the window lost it (handled by "blur") or the page itself took it.
-  setTimeout(() => {
-    if (capturing && document.hasFocus() && document.activeElement !== byId("hotkey-change")) {
-      endCapture({ key: "hotkey.unchanged" });
+  // Tab moves the focus on and ends the recording, so Enter on the next control is not recorded.
+  // When the whole window loses the focus, "blur" above says so instead.
+  button.addEventListener("focusout", (event) => {
+    if (capturing !== slot) return;
+    if (event.relatedTarget) {
+      endCapture(slot, { key: "hotkey.unchanged" });
+      return;
     }
-  }, 0);
+    // Focus went nowhere: the window lost it (handled by "blur") or the page itself took it.
+    setTimeout(() => {
+      if (capturing === slot && document.hasFocus() && document.activeElement !== button) {
+        endCapture(slot, { key: "hotkey.unchanged" });
+      }
+    }, 0);
+  });
+}
+
+// Removing the second key saves it as not set; only the first key stays registered. The focus
+// moves to its Change button, because the Remove button disappears.
+byId("second-remove").addEventListener("click", () => {
+  if (!settings?.secondHotkey || capturing) return;
+  setHotkeyMessage("second", "");
+  update({ secondHotkey: "" });
+  byId("second-change").focus();
 });
 
 /* Route switcher: a radio group of two segments. Click, Space or Enter choose a segment; the arrow
@@ -557,10 +606,12 @@ byId("segments").addEventListener("keydown", (event) => {
   chooseRoute(route);
   document.querySelector('.segment[data-route="' + route + '"]').focus();
 });
-byId("microphone").addEventListener("change", (event) => {
-  update({ microphone: event.target.value || null });
-  renderMicrophones();
-});
+for (const { field, select } of MICROPHONES) {
+  byId(select).addEventListener("change", (event) => {
+    update({ [field]: event.target.value || null });
+    renderMicrophones();
+  });
+}
 byId("language").addEventListener("change", (event) => update({ language: event.target.value }));
 byId("appLanguage").addEventListener("change", (event) => update({ appLanguage: event.target.value }));
 byId("liveTyping").addEventListener("change", (event) => update({ liveTyping: event.target.checked }));
@@ -593,7 +644,7 @@ contentSize.observe(content);
 for (const section of content.children) contentSize.observe(section);
 content.addEventListener("scroll", updateEdges, { passive: true });
 
-new ResizeObserver(() => fitKeys()).observe(byId("hotkey-keys"));
+for (const slot of SLOT_NAMES) new ResizeObserver(() => fitKeys(slot)).observe(byId(SLOTS[slot].keys));
 
 byId("btn-min").addEventListener("click", () => appWindow.minimize());
 // The Close button, Alt+F4 and closing from the taskbar all arrive here; a change made just
@@ -624,19 +675,24 @@ async function checkHotkey() {
    asked for again, because they were made in the previous language. */
 i18n.onChange(() => {
   if (!settings) return;
-  setChangeButton(capturing);
+  for (const slot of SLOT_NAMES) setChangeButton(slot, capturing === slot);
   render();
-  if (capturing) renderKeys([], true);
+  if (capturing) renderKeys(capturing, [], true);
   renderMicrophones();
   renderRouteText(settings.provider);
   if (authFailure) renderAuthFailure();
   setStatus(statusMessage.text, statusMessage.kind);
-  if (typeof hotkeyMessage.text === "string" && hotkeyMessage.text) {
-    setHotkeyMessage("");
-    checkHotkey().catch((error) => setStatus(errorMessage(error, "error.unexpected"), "error"));
-  } else {
-    setHotkeyMessage(hotkeyMessage.text, hotkeyMessage.kind);
+  let recheck = false;
+  for (const slot of SLOT_NAMES) {
+    const { text, kind } = hotkeyMessages[slot];
+    if (typeof text === "string" && text) {
+      setHotkeyMessage(slot, "");
+      recheck = true;
+    } else {
+      setHotkeyMessage(slot, text, kind);
+    }
   }
+  if (recheck) checkHotkey().catch((error) => setStatus(errorMessage(error, "error.unexpected"), "error"));
   refreshEnvironment().catch((error) => setStatus(errorMessage(error, "error.unexpected"), "error"));
 });
 
@@ -655,7 +711,7 @@ i18n.onChange(() => {
     if (i18n.has("settings.loadFailed")) setStatus({ key: "settings.loadFailed" }, "error");
     return;
   }
-  setChangeButton(false);
+  for (const slot of SLOT_NAMES) setChangeButton(slot, false);
   render();
   renderMicrophones();
   // The first state is styled while the form is inert (no transitions), so nothing slides into

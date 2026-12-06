@@ -151,7 +151,8 @@ main > .section:nth-child(1) { --i: 0; }
 main > .section:nth-child(2) { --i: 1; }
 main > .section:nth-child(3) { --i: 2; }
 main > .section:nth-child(4) { --i: 3; }
-main > .section:nth-child(5) { --i: 4; }
+/* The last two sections enter together, so the opening stays within its time. */
+main > .section:nth-child(n + 5) { --i: 4; }
 body.entering main > .section {
   animation: section-in var(--enter) var(--ease-out) backwards;
   animation-delay: calc(var(--i) * var(--enter-step));
@@ -267,6 +268,14 @@ kbd {
   min-width: 0;
 }
 .keys .step + .waiting, kbd + .waiting { box-shadow: none; padding: 0; }
+/* A second key that is not set says so in the quiet text colour. */
+.keys .unset {
+  min-width: 0;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 /* Capture starts: the old keycaps press away one after another, the slot sharpens in, and each key
    held down pops in with a spring. */
 .keys.leaving > * { animation: key-out var(--swap-out) var(--ease-in-out) forwards; }

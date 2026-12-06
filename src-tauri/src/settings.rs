@@ -37,6 +37,12 @@ pub struct Settings {
     pub microphone: Option<String>,
     /// Toggle shortcut in global-hotkey syntax, e.g. "Ctrl+Shift+Space".
     pub hotkey: String,
+    /// Optional second toggle shortcut in the same syntax; empty means not set (the default). It
+    /// starts the same dictation, recorded from `second_microphone`.
+    pub second_hotkey: String,
+    /// Exact device name for dictations started with the second shortcut; `None` uses the Windows
+    /// default input device.
+    pub second_microphone: Option<String>,
     /// Dictation language (sent to Claude Code), not the language of the app.
     pub language: String,
     /// Language of the interface and of every message. Missing in files written before it existed;
@@ -59,6 +65,8 @@ impl Default for Settings {
             provider: Provider::Claude,
             microphone: None,
             hotkey: "Ctrl+Shift+Space".to_owned(),
+            second_hotkey: String::new(),
+            second_microphone: None,
             language: "de".to_owned(),
             app_language: Language::system(),
             live_typing: true,
@@ -69,7 +77,49 @@ impl Default for Settings {
     }
 }
 
+/// Which of the two global shortcuts was pressed. Only the microphone differs between them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hotkey {
+    First,
+    Second,
+}
+
 impl Settings {
+    /// The shortcuts to register: the first one always, the second one when it is set.
+    pub fn shortcuts(&self) -> Vec<(Hotkey, &str)> {
+        let mut shortcuts = vec![(Hotkey::First, self.hotkey.as_str())];
+        if let Some(second) = self.second_shortcut() {
+            shortcuts.push((Hotkey::Second, second));
+        }
+        shortcuts
+    }
+
+    /// The second shortcut, if one is set.
+    fn second_shortcut(&self) -> Option<&str> {
+        Some(self.second_hotkey.trim()).filter(|hotkey| !hotkey.is_empty())
+    }
+
+    /// Which key a pressed shortcut belongs to: the second one if it is that shortcut, otherwise
+    /// the first one, so the first key works as before.
+    pub fn hotkey_of(&self, pressed: &Shortcut) -> Hotkey {
+        let second = self
+            .second_shortcut()
+            .and_then(|hotkey| hotkey.parse::<Shortcut>().ok());
+        if second.as_ref() == Some(pressed) {
+            Hotkey::Second
+        } else {
+            Hotkey::First
+        }
+    }
+
+    /// The microphone a dictation started with `key` records from (`None`: Windows default).
+    pub fn microphone_for(&self, key: Hotkey) -> Option<&str> {
+        match key {
+            Hotkey::First => self.microphone.as_deref(),
+            Hotkey::Second => self.second_microphone.as_deref(),
+        }
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         if !LANGUAGES.contains(&self.language.as_str()) {
             return Err(i18n::text_with(
@@ -88,17 +138,31 @@ impl Settings {
                 &[("hotkey", &self.hotkey)],
             ));
         }
-        // The Enter we send after the text would trigger our own hotkey instead of the target.
-        let bare_enter =
-            ["enter", "numpadenter"].contains(&self.hotkey.trim().to_lowercase().as_str());
-        if self.press_enter && bare_enter {
-            return Err(i18n::text_with(
-                "hotkey.enterConflict",
-                &[("option", &i18n::text("typing.pressEnter"))],
-            ));
+        check_enter(&self.hotkey, self.press_enter)?;
+        if let Some(second) = self.second_shortcut() {
+            let parsed = second
+                .parse::<Shortcut>()
+                .map_err(|_| i18n::text_with("hotkey.unsupported", &[("hotkey", second)]))?;
+            check_enter(second, self.press_enter)?;
+            // Equal as the parser sees them, so case and spacing do not matter.
+            if self.hotkey.parse::<Shortcut>().ok() == Some(parsed) {
+                return Err(i18n::text("secondKey.sameAsFirst"));
+            }
         }
         Ok(())
     }
+}
+
+/// The Enter we send after the text would trigger our own hotkey instead of the target.
+fn check_enter(hotkey: &str, press_enter: bool) -> Result<(), String> {
+    let bare_enter = ["enter", "numpadenter"].contains(&hotkey.trim().to_lowercase().as_str());
+    if press_enter && bare_enter {
+        return Err(i18n::text_with(
+            "hotkey.enterConflict",
+            &[("option", &i18n::text("typing.pressEnter"))],
+        ));
+    }
+    Ok(())
 }
 
 pub fn file_path(dir: &Path) -> PathBuf {
@@ -203,6 +267,8 @@ mod tests {
             provider: Provider::Codex,
             microphone: Some("Mikrofon (USB)".to_owned()),
             hotkey: "Ctrl+Alt+KeyD".to_owned(),
+            second_hotkey: String::new(),
+            second_microphone: None,
             language: "en".to_owned(),
             app_language: Language::De,
             live_typing: false,
@@ -252,6 +318,8 @@ mod tests {
                 provider: Provider::Codex,
                 microphone: Some("Mikrofon (USB)".to_owned()),
                 hotkey: "Pause".to_owned(),
+                second_hotkey: String::new(),
+                second_microphone: None,
                 language: "en".to_owned(),
                 app_language: Language::system(),
                 live_typing: false,
@@ -312,6 +380,8 @@ mod tests {
                 provider: Provider::Codex,
                 microphone: Some("Mikrofon (USB)".to_owned()),
                 hotkey: "Pause".to_owned(),
+                second_hotkey: String::new(),
+                second_microphone: None,
                 language: "en".to_owned(),
                 app_language: Language::De,
                 live_typing: false,
@@ -339,5 +409,195 @@ mod tests {
         assert!(text.contains(r#""copyToClipboard": true"#), "{text}");
         assert!(load(&dir).copy_to_clipboard, "the stored value was lost");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    // Part A (2026-12-05): the optional second hotkey with its own microphone.
+
+    fn second(hotkey: &str) -> Settings {
+        Settings {
+            second_hotkey: hotkey.to_owned(),
+            ..Settings::default()
+        }
+    }
+
+    /// A file written before the second key existed keeps every value and has no second key.
+    #[test]
+    fn file_without_second_key_keeps_its_values_and_has_none() {
+        let dir = temp_dir("nosecond");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            file_path(&dir),
+            r#"{"provider":"codex","microphone":"Mikrofon (USB)","hotkey":"Pause","language":"en","appLanguage":"de","liveTyping":false,"pressEnter":true,"copyToClipboard":true,"autostart":false}"#,
+        )
+        .unwrap();
+        let loaded = load(&dir);
+        assert_eq!(loaded.second_hotkey, "", "the second key must not be set");
+        assert_eq!(
+            loaded.second_microphone, None,
+            "the second microphone must be the default"
+        );
+        assert_eq!(
+            loaded,
+            Settings {
+                provider: Provider::Codex,
+                microphone: Some("Mikrofon (USB)".to_owned()),
+                hotkey: "Pause".to_owned(),
+                second_hotkey: String::new(),
+                second_microphone: None,
+                language: "en".to_owned(),
+                app_language: Language::De,
+                live_typing: false,
+                press_enter: true,
+                copy_to_clipboard: true,
+                autostart: false,
+            }
+        );
+        assert_eq!(
+            Settings::default().second_hotkey,
+            "",
+            "the default has no second key"
+        );
+        assert_eq!(Settings::default().second_microphone, None);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn second_key_and_microphone_are_stored_in_camel_case_and_survive_save_and_load() {
+        let dir = temp_dir("second");
+        let settings = Settings {
+            second_hotkey: "Ctrl+Alt+KeyM".to_owned(),
+            second_microphone: Some("Headset (USB)".to_owned()),
+            ..Settings::default()
+        };
+        save(&dir, &settings).unwrap();
+        let text = fs::read_to_string(file_path(&dir)).unwrap();
+        assert!(
+            text.contains(r#""secondHotkey": "Ctrl+Alt+KeyM""#),
+            "{text}"
+        );
+        assert!(
+            text.contains(r#""secondMicrophone": "Headset (USB)""#),
+            "{text}"
+        );
+        assert_eq!(
+            load(&dir),
+            settings,
+            "the stored second key or microphone was lost"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn second_key_equal_to_the_first_is_rejected() {
+        // Equal as the parser sees them: case and spacing do not matter.
+        for hotkey in [
+            "Ctrl+Shift+Space",
+            "ctrl+shift+space",
+            "Shift + Ctrl + Space",
+            "CONTROL+SHIFT+SPACE",
+        ] {
+            let result = second(hotkey).validate();
+            assert_eq!(
+                result,
+                Err(i18n::text("secondKey.sameAsFirst")),
+                "{hotkey} is the first hotkey"
+            );
+        }
+        assert!(second("Ctrl+Shift+KeyD").validate().is_ok());
+    }
+
+    #[test]
+    fn unsupported_second_key_is_rejected() {
+        assert_eq!(
+            second("Ctrl+Nonsense").validate(),
+            Err(i18n::text_with(
+                "hotkey.unsupported",
+                &[("hotkey", "Ctrl+Nonsense")]
+            ))
+        );
+    }
+
+    #[test]
+    fn an_empty_second_key_means_not_set_and_is_valid() {
+        assert!(second("").validate().is_ok());
+        assert!(second("   ").validate().is_ok());
+        assert!(second("F9").validate().is_ok());
+    }
+
+    #[test]
+    fn enter_cannot_be_the_second_key_while_enter_is_pressed_after_sending() {
+        let with = |hotkey: &str, press_enter: bool| Settings {
+            second_hotkey: hotkey.to_owned(),
+            press_enter,
+            ..Settings::default()
+        };
+        assert!(with("Enter", true).validate().is_err(), "Enter");
+        assert!(with("numpadenter", true).validate().is_err(), "NumpadEnter");
+        assert!(with("Ctrl+Enter", true).validate().is_ok());
+        assert!(with("Enter", false).validate().is_ok());
+    }
+
+    #[test]
+    fn both_shortcuts_are_registered_only_when_the_second_is_set() {
+        assert_eq!(
+            Settings::default().shortcuts(),
+            [(Hotkey::First, "Ctrl+Shift+Space")],
+            "no second key: only the first is registered"
+        );
+        assert_eq!(
+            second("  ").shortcuts(),
+            [(Hotkey::First, "Ctrl+Shift+Space")]
+        );
+        assert_eq!(
+            second("F9").shortcuts(),
+            [(Hotkey::First, "Ctrl+Shift+Space"), (Hotkey::Second, "F9")]
+        );
+    }
+
+    #[test]
+    fn each_shortcut_maps_to_its_key() {
+        let settings = second("Ctrl+Alt+KeyM");
+        let pressed = |hotkey: &str| hotkey.parse::<Shortcut>().unwrap();
+        assert_eq!(
+            settings.hotkey_of(&pressed("Ctrl+Shift+Space")),
+            Hotkey::First
+        );
+        assert_eq!(
+            settings.hotkey_of(&pressed("Ctrl+Alt+KeyM")),
+            Hotkey::Second
+        );
+        // Without a second key every press is the first key, as before.
+        assert_eq!(
+            Settings::default().hotkey_of(&pressed("Ctrl+Alt+KeyM")),
+            Hotkey::First
+        );
+    }
+
+    #[test]
+    fn each_key_records_from_its_own_microphone() {
+        let settings = Settings {
+            microphone: Some("Desk (USB)".to_owned()),
+            second_hotkey: "F9".to_owned(),
+            second_microphone: Some("Headset (USB)".to_owned()),
+            ..Settings::default()
+        };
+        assert_eq!(settings.microphone_for(Hotkey::First), Some("Desk (USB)"));
+        assert_eq!(
+            settings.microphone_for(Hotkey::Second),
+            Some("Headset (USB)")
+        );
+        let default_second = Settings {
+            microphone: Some("Desk (USB)".to_owned()),
+            ..settings
+        };
+        let default_second = Settings {
+            second_microphone: None,
+            ..default_second
+        };
+        assert_eq!(
+            default_second.microphone_for(Hotkey::Second),
+            None,
+            "no second microphone chosen: the Windows default"
+        );
     }
 }

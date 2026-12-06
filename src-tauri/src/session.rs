@@ -2,6 +2,7 @@
 //! clipboard.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Manager};
@@ -9,11 +10,12 @@ use tokio::sync::mpsc::{self, UnboundedReceiver};
 
 use crate::audio::{self, Capture};
 use crate::clipboard;
+use crate::diff::{self, Edit};
 use crate::i18n;
-use crate::inject::{self, Stop, WindowId};
+use crate::inject::{self, Keyboard, SendInputKeyboard, Stop, WindowId};
 use crate::overlay::{self, View};
 use crate::providers::{claude, codex, Event};
-use crate::settings::{Provider, Settings};
+use crate::settings::{Hotkey, Provider, Settings};
 use crate::{lock, AppState};
 
 /// Characters of committed text the overlay shows.
@@ -30,12 +32,15 @@ const UNTYPED_TAIL: usize = 60;
 const TARGET_LOST: &str = "typing.windowLost";
 const ENTER_TARGET_LOST: &str = "typing.enterSkipped";
 const BLOCKED: &str = "typing.blocked";
+const KEYS_HELD: &str = "typing.keysHeld";
 const WAITING_FOR_TARGET: &str = "overlay.switchBack";
 const PICK_TARGET: &str = "overlay.pickTarget";
 const NOT_COPIED: &str = "overlay.notCopied";
 /// How long the overlay stays after a dictation that ended with a notice instead of an error, so
 /// the notice can be read.
 const NOTICE_LINGER: Duration = Duration::from_millis(4_000);
+/// How often live text that is held back is tried again while no route event arrives.
+const RECHECK: Duration = Duration::from_millis(100);
 
 /// Number of the latest session; a finished session only hides the overlay if no newer one started.
 static SESSION: AtomicU64 = AtomicU64::new(0);
@@ -56,38 +61,66 @@ pub enum Phase {
     Finishing,
 }
 
-/// Hotkey handler: start when idle, stop when starting or recording, ignore while finishing.
-pub fn toggle(app: &AppHandle) {
+/// What a press of either hotkey (or the tray menu's toggle) does besides changing the phase.
+enum Press {
+    /// Start a dictation that records from the microphone of this key.
+    Start(Hotkey),
+    /// Stop the recording; the routes finish what they have.
+    Stop(Capture, Provider),
+    /// End the wait of a finishing dictation for its window.
+    EndWait,
+    Nothing,
+}
+
+/// Hotkey logic: start when idle, stop when starting or recording, end the wait while finishing.
+/// Either key stops a running dictation; only a start depends on the key.
+fn press(phase: Phase, key: Hotkey) -> (Phase, Press) {
+    match phase {
+        Phase::Idle => (
+            Phase::Starting {
+                stop_requested: false,
+            },
+            Press::Start(key),
+        ),
+        Phase::Starting { .. } => (
+            Phase::Starting {
+                stop_requested: true,
+            },
+            Press::Nothing,
+        ),
+        Phase::Recording { capture, provider } => {
+            (Phase::Finishing, Press::Stop(capture, provider))
+        }
+        Phase::Finishing => (Phase::Finishing, Press::EndWait),
+    }
+}
+
+/// Hotkey handler. `key` is the key that was pressed; the tray menu's toggle is the first key.
+pub fn toggle(app: &AppHandle, key: Hotkey) {
     let state = app.state::<AppState>();
     let mut phase = lock(&state.phase);
-    match std::mem::replace(&mut *phase, Phase::Finishing) {
-        Phase::Idle => {
-            *phase = Phase::Starting {
-                stop_requested: false,
-            };
-            drop(phase);
+    let (next, action) = press(std::mem::replace(&mut *phase, Phase::Finishing), key);
+    *phase = next;
+    drop(phase);
+    match action {
+        Press::Start(key) => {
             // Text only ever goes into the window that was active when the dictation started.
             let target = Some(inject::foreground_window());
             let app = app.clone();
             // Opening the microphone can take a moment; keep the event loop free.
-            std::thread::spawn(move || start(app, target));
+            std::thread::spawn(move || start(app, target, key));
         }
-        Phase::Starting { .. } => {
-            *phase = Phase::Starting {
-                stop_requested: true,
-            }
-        }
-        Phase::Recording { capture, provider } => {
-            drop(phase);
+        Press::Stop(capture, provider) => {
             capture.stop();
             overlay::emit(app, View::new("finishing", provider));
         }
         // Pressing the hotkey while the end of a dictation waits for its window ends the wait.
-        Phase::Finishing => GIVE_UP_WAITING.store(true, Ordering::SeqCst),
+        Press::EndWait => GIVE_UP_WAITING.store(true, Ordering::SeqCst),
+        Press::Nothing => {}
     }
 }
 
-fn start(app: AppHandle, target: Option<WindowId>) {
+fn start(app: AppHandle, target: Option<WindowId>, key: Hotkey) {
     let session = SESSION.fetch_add(1, Ordering::SeqCst) + 1;
     GIVE_UP_WAITING.store(false, Ordering::SeqCst);
     let state = app.state::<AppState>();
@@ -115,7 +148,8 @@ fn start(app: AppHandle, target: Option<WindowId>) {
         eprintln!("microphone stream failed: {message}");
         let _ = mic_errors.send(Event::Error(i18n::text("mic.stopped")));
     });
-    let capture = match audio::start(settings.microphone.as_deref(), audio_tx, on_level, on_error) {
+    let microphone = settings.microphone_for(key);
+    let capture = match audio::start(microphone, audio_tx, on_level, on_error) {
         Ok(capture) => capture,
         Err(message) => {
             tauri::async_runtime::spawn(finish(
@@ -155,7 +189,7 @@ fn start(app: AppHandle, target: Option<WindowId>) {
             tauri::async_runtime::spawn(codex::run(audio_rx, event_tx));
         }
     }
-    let output = Output::new(target, dry_run, settings.live_typing);
+    let output = Output::new(target, dry_run, settings.live_typing).on_route(provider);
     tauri::async_runtime::spawn(consume(app.clone(), session, event_rx, settings, output));
 }
 
@@ -178,94 +212,236 @@ fn phase_name(app: &AppHandle) -> &'static str {
 
 /// Where recognised text goes: typed into the target window, or held back while that window is
 /// not active (and reported if it does not become active again).
+///
+/// The session keeps the text it wants in the window (`desired`) and the text it has actually
+/// typed there (`typed`); a flush makes the window go from one to the other, with Backspace where
+/// the wanted text changed something already typed.
 struct Output {
+    keyboard: Arc<dyn Keyboard>,
     /// The window the dictation belongs to. `None` until a window that can take text is active:
     /// a dictation started from the tray menu or the settings window starts in one of our own
     /// windows, and the first other window the user picks becomes the target.
     target: Option<WindowId>,
     dry_run: bool,
     live: bool,
-    /// Everything recognised so far, as typed or to be typed.
+    /// Live typing word by word (the Claude route): the latest interim is part of the wanted text
+    /// and is typed at once; changes to it are corrected with Backspace.
+    words: bool,
+    /// Every final result so far, joined.
     committed: String,
-    /// Recognised but not typed yet.
-    held: String,
+    /// The latest interim of the current utterance when typing word by word, otherwise empty.
+    pending: String,
+    /// The interim the overlay shows (empty after a final).
+    interim: String,
+    /// What this dictation has typed into the target window so far.
+    typed: String,
     error: Option<String>,
     /// Windows rejected the input once; further attempts would fail the same way.
     typing_blocked: bool,
 }
 
-/// Result of an attempt to type the held text.
+/// Result of an attempt to bring the window to the wanted text.
 #[derive(Debug, PartialEq, Eq)]
 enum Flush {
     Done,
     /// The target window is not active; the rest stays held.
     Waiting,
+    /// A correction needs Backspace but a modifier key is still held (Ctrl+Backspace would delete
+    /// a whole word); nothing was sent.
+    KeysHeld,
+}
+
+/// How far an edit got in the window before it stopped.
+struct Applied {
+    /// Backspaces sent.
+    deleted: usize,
+    /// Bytes of the edit's text typed.
+    typed: usize,
+    stop: Option<Halt>,
+}
+
+enum Halt {
+    KeysHeld,
+    TargetLost,
+    Blocked,
+}
+
+/// Sends one edit to `target`: Backspace only once no modifier key is held, then the text.
+fn apply(keyboard: &dyn Keyboard, target: WindowId, edit: &Edit) -> Applied {
+    let mut applied = Applied {
+        deleted: 0,
+        typed: 0,
+        stop: None,
+    };
+    if edit.backspaces > 0 {
+        // A held Ctrl turns Backspace into a word deletion: never delete while a modifier is held.
+        if !inject::wait_for_modifiers_released(keyboard, MODIFIER_WAIT) {
+            applied.stop = Some(Halt::KeysHeld);
+            return applied;
+        }
+        if let Err(stop) = inject::backspace(keyboard, edit.backspaces, target) {
+            (applied.deleted, applied.stop) = halted(stop);
+            return applied;
+        }
+        applied.deleted = edit.backspaces;
+    } else {
+        // Typing starts after the wait even if a key is still held, as it always has.
+        inject::wait_for_modifiers_released(keyboard, MODIFIER_WAIT);
+    }
+    // The foreground window is checked again before every batch: Alt+Tab or a click may have
+    // brought another window to the front in the meantime.
+    match inject::type_text(keyboard, &edit.text, target) {
+        Ok(()) => applied.typed = edit.text.len(),
+        Err(stop) => (applied.typed, applied.stop) = halted(stop),
+    }
+    applied
+}
+
+fn halted(stop: Stop) -> (usize, Option<Halt>) {
+    match stop {
+        Stop::TargetLost { typed } => (typed, Some(Halt::TargetLost)),
+        Stop::Blocked { typed } => (typed, Some(Halt::Blocked)),
+        Stop::KeysHeld { typed } => (typed, Some(Halt::KeysHeld)),
+    }
 }
 
 impl Output {
     fn new(target: Option<WindowId>, dry_run: bool, live: bool) -> Self {
+        Self::create(Arc::new(SendInputKeyboard), target, dry_run, live)
+    }
+
+    fn create(
+        keyboard: Arc<dyn Keyboard>,
+        target: Option<WindowId>,
+        dry_run: bool,
+        live: bool,
+    ) -> Self {
         Self {
-            target: target.filter(|&window| inject::is_typing_target(window)),
+            target: target.filter(|&window| keyboard.is_typing_target(window)),
+            keyboard,
             dry_run,
             live,
+            words: false,
             committed: String::new(),
-            held: String::new(),
+            pending: String::new(),
+            interim: String::new(),
+            typed: String::new(),
             error: None,
             typing_blocked: false,
         }
     }
 
+    /// Live typing on the Claude route goes word by word; Codex and live typing off stay as they
+    /// are (whole finals, or everything at the end).
+    fn on_route(mut self, provider: Provider) -> Self {
+        self.words = self.live && provider == Provider::Claude;
+        self
+    }
+
     /// Adds a final result; returns false if it added nothing.
     fn add(&mut self, text: &str) -> bool {
+        self.pending.clear();
         let piece = join_piece(&self.committed, text);
         if piece.is_empty() {
             return false;
         }
         self.committed.push_str(&piece);
-        self.held.push_str(&piece);
         true
+    }
+
+    /// The route is done: an interim no final followed is the best result there is.
+    fn close(&mut self) {
+        if !self.pending.is_empty() {
+            let pending = std::mem::take(&mut self.pending);
+            self.add(&pending);
+        }
+    }
+
+    /// The text this dictation wants in the window: the finals, then the current interim when
+    /// typing word by word.
+    fn desired(&self) -> String {
+        let mut desired = self.committed.clone();
+        desired.push_str(&join_piece(&self.committed, &self.pending));
+        desired
+    }
+
+    /// Wanted but not typed: the wanted text after what it has in common with the typed text.
+    fn untyped(&self) -> String {
+        diff::edit(&self.typed, &self.desired()).text
+    }
+
+    /// One event of the route, on the live path: records it and types what live typing allows.
+    /// Returns false when the overlay needs no update.
+    async fn take(&mut self, event: Event) -> bool {
+        match event {
+            Event::Interim(text) => {
+                if self.words {
+                    self.pending.clone_from(&text);
+                }
+                self.interim = text;
+            }
+            Event::Final(text) => {
+                if !self.add(&text) {
+                    return false;
+                }
+                self.interim.clear();
+            }
+            Event::Error(message) => {
+                self.error.get_or_insert(message);
+                return false;
+            }
+        }
+        self.type_live().await;
+        true
+    }
+
+    /// True while live typing has text it could not type yet.
+    fn holds_live_text(&self) -> bool {
+        self.live && !self.typing_blocked && self.error.is_none() && self.typed != self.desired()
+    }
+
+    /// Live typing pauses while the target window is not active and catches up here.
+    async fn type_live(&mut self) {
+        if self.live && !self.typing_blocked && self.error.is_none() {
+            if let Err(message) = self.flush().await {
+                self.error.get_or_insert(message);
+            }
+        }
     }
 
     /// The target window if it is active right now; picks the target first if there is none yet.
     fn active_target(&mut self) -> Option<WindowId> {
-        let foreground = inject::foreground_window();
-        if self.target.is_none() && inject::is_typing_target(foreground) {
+        let foreground = self.keyboard.foreground();
+        if self.target.is_none() && self.keyboard.is_typing_target(foreground) {
             self.target = Some(foreground);
         }
         self.target.filter(|&target| target == foreground)
     }
 
-    /// Types everything held back while the target window stays active.
+    /// Brings the target window from the typed to the wanted text while it stays active.
     async fn flush(&mut self) -> Result<Flush, String> {
-        if self.held.is_empty() {
+        let desired = self.desired();
+        if self.typed == desired {
             return Ok(Flush::Done);
         }
         let Some(target) = self.active_target() else {
             return Ok(Flush::Waiting);
         };
-        let text = self.held.clone();
-        let dry_run = self.dry_run;
-        let result = blocking(move || {
-            if dry_run {
-                return Ok(());
-            }
-            inject::wait_for_modifiers_released(MODIFIER_WAIT);
-            // Checked again after the wait and before every batch: Alt+Tab or a click may have
-            // brought another window to the front in the meantime.
-            inject::type_text(&text, || inject::foreground_window() == target)
-        })
-        .await?;
-        match result {
-            Ok(()) => {
-                self.held.clear();
-                Ok(Flush::Done)
-            }
-            Err(Stop::TargetLost { typed }) => {
-                self.held.drain(..typed);
-                Ok(Flush::Waiting)
-            }
-            Err(Stop::Blocked { typed }) => {
-                self.held.drain(..typed);
+        let edit = diff::edit(&self.typed, &desired);
+        if self.dry_run {
+            self.typed = desired;
+            return Ok(Flush::Done);
+        }
+        let keyboard = Arc::clone(&self.keyboard);
+        let job = edit.clone();
+        let applied = blocking(move || apply(keyboard.as_ref(), target, &job)).await?;
+        diff::delete_back(&mut self.typed, applied.deleted);
+        self.typed.push_str(&edit.text[..applied.typed]);
+        match applied.stop {
+            None => Ok(Flush::Done),
+            Some(Halt::KeysHeld) => Ok(Flush::KeysHeld),
+            Some(Halt::TargetLost) => Ok(Flush::Waiting),
+            Some(Halt::Blocked) => {
                 self.typing_blocked = true;
                 Err(i18n::text(BLOCKED))
             }
@@ -277,17 +453,19 @@ impl Output {
             return Err(i18n::text(ENTER_TARGET_LOST));
         };
         let dry_run = self.dry_run;
+        let keyboard = Arc::clone(&self.keyboard);
         let result = blocking(move || {
             if dry_run {
                 return Ok(());
             }
-            inject::wait_for_modifiers_released(MODIFIER_WAIT);
-            inject::press_enter(|| inject::foreground_window() == target)
+            inject::wait_for_modifiers_released(keyboard.as_ref(), MODIFIER_WAIT);
+            inject::press_enter(keyboard.as_ref(), target)
         })
         .await?;
         result.map_err(|stop| match stop {
             Stop::Blocked { .. } => i18n::text(BLOCKED),
             Stop::TargetLost { .. } => i18n::text(ENTER_TARGET_LOST),
+            Stop::KeysHeld { .. } => i18n::text(KEYS_HELD),
         })
     }
 
@@ -315,17 +493,18 @@ impl Output {
     }
 
     fn notice(&mut self) -> Option<&'static str> {
-        let waiting = self.live && !self.held.is_empty() && self.active_target().is_none();
+        let waiting = self.live && self.typed != self.desired() && self.active_target().is_none();
         waiting.then(|| self.waiting_notice())
     }
 
     /// The line the overlay shows under an error: the end of what was recognised but not typed.
     fn untyped_line(&self) -> Option<String> {
-        if self.held.is_empty() {
+        let untyped = self.untyped();
+        if untyped.is_empty() {
             return None;
         }
-        let shown = tail(&self.held, UNTYPED_TAIL);
-        let cut = if shown.len() < self.held.len() {
+        let shown = tail(&untyped, UNTYPED_TAIL);
+        let cut = if shown.len() < untyped.len() {
             "…"
         } else {
             ""
@@ -340,12 +519,30 @@ impl Output {
 async fn blocking<T: Send + 'static>(
     job: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(job)
-        .await
-        .map_err(|err| {
-            eprintln!("typing task failed: {err}");
-            i18n::text("error.unexpected")
-        })
+    // On the runtime the caller runs on (tauri's in the app), so a test's paused clock waits for it.
+    tokio::task::spawn_blocking(job).await.map_err(|err| {
+        eprintln!("typing task failed: {err}");
+        i18n::text("error.unexpected")
+    })
+}
+
+/// Waits for the next event of the route and handles it on the live path. While live text is held
+/// back (the window inactive, or a correction waiting for modifier keys), it tries again every
+/// RECHECK, so the text goes out as soon as it can, also in a pause without events. Returns
+/// `None` once the route is done, otherwise whether the overlay needs an update.
+async fn next_step(out: &mut Output, events: &mut UnboundedReceiver<Event>) -> Option<bool> {
+    if !out.holds_live_text() {
+        let event = events.recv().await?;
+        return Some(out.take(event).await);
+    }
+    match tokio::time::timeout(RECHECK, events.recv()).await {
+        Ok(event) => Some(out.take(event?).await),
+        Err(_) => {
+            let before = out.typed.clone();
+            out.type_live().await;
+            Some(out.typed != before || out.error.is_some())
+        }
+    }
 }
 
 async fn consume(
@@ -356,41 +553,26 @@ async fn consume(
     mut out: Output,
 ) {
     let provider = settings.provider;
-    while let Some(event) = events.recv().await {
-        let interim = match event {
-            Event::Interim(text) => text,
-            Event::Final(text) => {
-                if !out.add(&text) {
-                    continue;
-                }
-                String::new()
-            }
-            Event::Error(message) => {
-                out.error.get_or_insert(message);
-                stop_capture(&app);
-                continue;
-            }
-        };
-        // Live typing pauses while the target window is not active and catches up here.
-        if out.live && !out.typing_blocked && out.error.is_none() && !out.held.is_empty() {
-            if let Err(message) = out.flush().await {
-                out.error.get_or_insert(message);
-                stop_capture(&app);
-            }
+    while let Some(update) = next_step(&mut out, &mut events).await {
+        if out.error.is_some() {
+            stop_capture(&app);
+        }
+        if !update {
+            continue;
         }
         let notice = out.notice();
         let view = View::new(phase_name(&app), provider)
-            .with_text(tail(&out.committed, OVERLAY_TAIL), interim)
+            .with_text(tail(&out.committed, OVERLAY_TAIL), out.interim.clone())
             .with_notice(notice);
         overlay::emit(&app, view);
     }
 
     stop_capture(&app);
+    out.close();
     let mut steps = Live {
-        app: &app,
-        provider,
         out: &mut out,
         deadline: Instant::now() + TARGET_GRACE,
+        show_waiting: |out: &Output| show_waiting(&app, provider, out),
     };
     let notice = end(&mut steps, &settings, clipboard::WindowsClipboard).await;
     let error = out
@@ -413,14 +595,15 @@ async fn consume(
 trait Ending {
     /// The whole text, what is still held and any error so far.
     fn output(&self) -> &Output;
-    /// Types what is still held, waiting for the target window if needed; records any error.
+    /// Brings the window to the final text (typing what is still held, correcting with Backspace
+    /// where needed), waiting for the target window if needed; records any error.
     async fn type_rest(&mut self);
     /// Presses Enter in the target window; records any error.
     async fn press_enter(&mut self);
 }
 
-/// Ends a dictation in this order: types what is still held, presses Enter if that setting is on,
-/// then puts the whole text into the clipboard once if that setting is on. Returns the overlay
+/// Ends a dictation in this order: brings the window to the final text, presses Enter if that
+/// setting is on, then puts the whole text into the clipboard once if that setting is on. Returns the overlay
 /// notice (a message key) when the copy failed; what was typed and any error stay as they are.
 async fn end(
     steps: &mut impl Ending,
@@ -454,17 +637,16 @@ async fn end(
     }
 }
 
-/// The real end of a dictation: types into the target window and tells the user in the overlay
-/// while it waits for that window.
-struct Live<'a> {
-    app: &'a AppHandle,
-    provider: Provider,
+/// The real end of a dictation: types into the target window and tells the user (in the overlay,
+/// through `show_waiting`) while it waits for that window.
+struct Live<'a, W: Fn(&Output)> {
     out: &'a mut Output,
     /// The end gets TARGET_GRACE in total to find its window, also if it is lost while typing.
     deadline: Instant,
+    show_waiting: W,
 }
 
-impl Ending for Live<'_> {
+impl<W: Fn(&Output)> Ending for Live<'_, W> {
     fn output(&self) -> &Output {
         self.out
     }
@@ -474,11 +656,20 @@ impl Ending for Live<'_> {
             match self.out.flush().await {
                 Ok(Flush::Done) => break,
                 Ok(Flush::Waiting) => {
-                    show_waiting(self.app, self.provider, self.out);
+                    (self.show_waiting)(self.out);
                     if !self.out.wait_for_target(self.deadline).await {
                         self.out.error.get_or_insert(i18n::text(TARGET_LOST));
                         break;
                     }
+                }
+                // The flush already waited for the keys; try again until the deadline or the
+                // hotkey ends the wait.
+                Ok(Flush::KeysHeld) => {
+                    if Instant::now() >= self.deadline || GIVE_UP_WAITING.load(Ordering::SeqCst) {
+                        self.out.error.get_or_insert(i18n::text(KEYS_HELD));
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(100)).await;
                 }
                 Err(message) => {
                     self.out.error.get_or_insert(message);
@@ -490,7 +681,7 @@ impl Ending for Live<'_> {
 
     async fn press_enter(&mut self) {
         if self.out.active_target().is_none() {
-            show_waiting(self.app, self.provider, self.out);
+            (self.show_waiting)(self.out);
             self.out.wait_for_target(self.deadline).await;
         }
         if let Err(message) = self.out.press_enter().await {
@@ -589,7 +780,7 @@ mod tests {
                 Some(message) => {
                     self.out.error.get_or_insert(message);
                 }
-                None => self.out.held.clear(),
+                None => self.out.typed = self.out.desired(),
             }
         }
 
@@ -726,7 +917,7 @@ mod tests {
         );
         assert_eq!(out.error.as_deref(), Some("Window no longer active."));
         assert_eq!(out.committed, "Hallo Welt. Zweiter Satz.");
-        assert_eq!(out.held, "Hallo Welt. Zweiter Satz.");
+        assert_eq!(out.untyped(), "Hallo Welt. Zweiter Satz.");
     }
 
     #[test]
@@ -773,11 +964,708 @@ mod tests {
         assert!(out.add("Zweiter Satz."));
         assert!(!out.add("  "));
         assert_eq!(out.committed, "Hallo Welt. Zweiter Satz.");
-        assert_eq!(out.held, "Hallo Welt. Zweiter Satz.");
+        assert_eq!(out.untyped(), "Hallo Welt. Zweiter Satz.");
         assert_eq!(
             out.untyped_line().as_deref(),
             Some("Not typed: \"Hallo Welt. Zweiter Satz.\"")
         );
         assert_eq!(Output::new(None, true, true).untyped_line(), None);
+    }
+
+    // Part A (2026-12-05): either key toggles; only a start depends on the key.
+
+    #[test]
+    fn the_second_key_while_idle_starts_with_its_own_microphone() {
+        let (phase, action) = press(Phase::Idle, Hotkey::Second);
+        assert!(matches!(
+            phase,
+            Phase::Starting {
+                stop_requested: false
+            }
+        ));
+        assert!(
+            matches!(action, Press::Start(Hotkey::Second)),
+            "the second key must start a dictation with the second microphone"
+        );
+        let (_, action) = press(Phase::Idle, Hotkey::First);
+        assert!(matches!(action, Press::Start(Hotkey::First)));
+    }
+
+    #[test]
+    fn either_key_stops_a_running_dictation() {
+        for key in [Hotkey::First, Hotkey::Second] {
+            let recording = Phase::Recording {
+                capture: Capture::idle(),
+                provider: Provider::Claude,
+            };
+            let (phase, action) = press(recording, key);
+            assert!(matches!(phase, Phase::Finishing), "{key:?}");
+            assert!(
+                matches!(action, Press::Stop(_, Provider::Claude)),
+                "{key:?}"
+            );
+            // Pressed while the microphone opens, the dictation stops as soon as it runs.
+            let starting = Phase::Starting {
+                stop_requested: false,
+            };
+            let (phase, action) = press(starting, key);
+            assert!(
+                matches!(
+                    phase,
+                    Phase::Starting {
+                        stop_requested: true
+                    }
+                ),
+                "{key:?}"
+            );
+            assert!(matches!(action, Press::Nothing), "{key:?}");
+            let (phase, action) = press(Phase::Finishing, key);
+            assert!(matches!(phase, Phase::Finishing), "{key:?}");
+            assert!(matches!(action, Press::EndWait), "{key:?}");
+        }
+    }
+
+    #[test]
+    fn the_key_that_started_chooses_the_microphone_passed_to_capture() {
+        let settings = Settings {
+            microphone: Some("Desk (USB)".to_owned()),
+            second_hotkey: "F9".to_owned(),
+            second_microphone: Some("Headset (USB)".to_owned()),
+            ..Settings::default()
+        };
+        let (_, action) = press(Phase::Idle, Hotkey::Second);
+        let Press::Start(key) = action else {
+            panic!("the second key did not start a dictation");
+        };
+        assert_eq!(settings.microphone_for(key), Some("Headset (USB)"));
+    }
+    // Part B (2026-12-05): word-by-word live typing on the Claude route, corrected with Backspace.
+
+    use crate::providers::claude::Utterance;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        INPUT, KEYEVENTF_UNICODE, VK_BACK, VK_RETURN,
+    };
+
+    const TARGET: WindowId = 7;
+    const OTHER: WindowId = 9;
+
+    /// The target window's state as a fake keyboard sees it; it never sends real input.
+    struct Window {
+        text: String,
+        foreground: WindowId,
+        keys_held: bool,
+        backspaces: usize,
+        /// The next send accepts only this many events.
+        accept_next: Option<usize>,
+        /// After this many more sends, a modifier key goes down.
+        keys_down_after: Option<usize>,
+    }
+
+    /// A keyboard that applies the events it is sent to a string, as a window would, and records
+    /// every batch in the log ("type …", "bs N", "enter"). Backspace removes one scalar value, as
+    /// the session assumes. Only whole key presses take effect.
+    struct FakeKeyboard {
+        window: Mutex<Window>,
+        log: Log,
+    }
+
+    impl FakeKeyboard {
+        fn new(log: &Log) -> Arc<Self> {
+            Arc::new(Self {
+                window: Mutex::new(Window {
+                    text: String::new(),
+                    foreground: TARGET,
+                    keys_held: false,
+                    backspaces: 0,
+                    accept_next: None,
+                    keys_down_after: None,
+                }),
+                log: log.clone(),
+            })
+        }
+
+        fn text(&self) -> String {
+            self.window.lock().unwrap().text.clone()
+        }
+
+        fn backspaces(&self) -> usize {
+            self.window.lock().unwrap().backspaces
+        }
+
+        fn focus(&self, window: WindowId) {
+            self.window.lock().unwrap().foreground = window;
+        }
+
+        fn hold_keys(&self, held: bool) {
+            self.window.lock().unwrap().keys_held = held;
+        }
+
+        fn accept_next(&self, events: usize) {
+            self.window.lock().unwrap().accept_next = Some(events);
+        }
+
+        fn keys_down_after(&self, sends: usize) {
+            self.window.lock().unwrap().keys_down_after = Some(sends);
+        }
+    }
+
+    impl Keyboard for FakeKeyboard {
+        fn foreground(&self) -> WindowId {
+            self.window.lock().unwrap().foreground
+        }
+
+        fn is_typing_target(&self, window: WindowId) -> bool {
+            window != 0
+        }
+
+        fn modifiers_held(&self) -> bool {
+            self.window.lock().unwrap().keys_held
+        }
+
+        fn send(&self, inputs: &[INPUT]) -> usize {
+            let mut window = self.window.lock().unwrap();
+            let accepted = window
+                .accept_next
+                .take()
+                .unwrap_or(inputs.len())
+                .min(inputs.len());
+            // Whole key presses only: a key down counts once its key up landed too.
+            let landed = &inputs[..accepted - accepted % 2];
+            let mut units = Vec::new();
+            let mut deleted = 0;
+            let mut enter = false;
+            for input in landed.chunks(2) {
+                // SAFETY: the session only sends keyboard inputs.
+                let ki = unsafe { input[0].Anonymous.ki };
+                if ki.dwFlags & KEYEVENTF_UNICODE != 0 {
+                    units.push(ki.wScan);
+                } else if ki.wVk == VK_BACK {
+                    deleted += 1;
+                } else if ki.wVk == VK_RETURN {
+                    enter = true;
+                }
+            }
+            let typed: String = char::decode_utf16(units.iter().copied())
+                .map(|unit| unit.unwrap_or(char::REPLACEMENT_CHARACTER))
+                .collect();
+            diff::delete_back(&mut window.text, deleted);
+            window.backspaces += deleted;
+            window.text.push_str(&typed);
+            let mut log = self.log.lock().unwrap();
+            if deleted > 0 {
+                log.push(format!("bs {deleted}"));
+            }
+            if !typed.is_empty() {
+                log.push(format!("type {typed}"));
+            }
+            if enter {
+                log.push("enter".to_owned());
+            }
+            drop(log);
+            if let Some(sends) = window.keys_down_after.as_mut() {
+                *sends = sends.saturating_sub(1);
+                if *sends == 0 {
+                    window.keys_held = true;
+                    window.keys_down_after = None;
+                }
+            }
+            accepted
+        }
+
+        fn pause(&self, _duration: Duration) {}
+    }
+
+    fn output(
+        keyboard: &Arc<FakeKeyboard>,
+        live: bool,
+        provider: Provider,
+        dry_run: bool,
+    ) -> Output {
+        let keyboard: Arc<dyn Keyboard> = keyboard.clone();
+        Output::create(keyboard, Some(TARGET), dry_run, live).on_route(provider)
+    }
+
+    fn take(out: &mut Output, event: Event) {
+        tauri::async_runtime::block_on(out.take(event));
+    }
+
+    fn interim(out: &mut Output, text: &str) {
+        take(out, Event::Interim(text.to_owned()));
+    }
+
+    /// The end of the dictation as `consume` runs it, with the fakes and a deadline `grace`
+    /// from now; returns the copy notice.
+    fn finish_with(
+        out: &mut Output,
+        settings: &Settings,
+        log: &Log,
+        grace: Duration,
+    ) -> Option<&'static str> {
+        out.close();
+        let mut steps = Live {
+            out,
+            deadline: Instant::now() + grace,
+            show_waiting: |_: &Output| {},
+        };
+        let writer = FakeClipboard {
+            log: log.clone(),
+            busy: false,
+        };
+        tauri::async_runtime::block_on(end(&mut steps, settings, writer))
+    }
+
+    /// Stored server messages of the S1 probe (synthetic speech, invented text) and the
+    /// Backspaces the S1 report counts for each when it is typed live and corrected (table
+    /// "Backspaces to apply the rewrite (P0)", run 1).
+    const STREAMS: [(&str, &str, usize); 4] = [
+        (
+            "de01_plain",
+            include_str!("../tests/fixtures/claude-live/de01_plain.jsonl"),
+            0,
+        ),
+        (
+            "de02_agent",
+            include_str!("../tests/fixtures/claude-live/de02_agent.jsonl"),
+            410,
+        ),
+        (
+            "de03_numbers",
+            include_str!("../tests/fixtures/claude-live/de03_numbers.jsonl"),
+            278,
+        ),
+        (
+            "de07_agent_mixed",
+            include_str!("../tests/fixtures/claude-live/de07_agent_mixed.jsonl"),
+            401,
+        ),
+    ];
+
+    /// What a replay saw.
+    struct Replay {
+        /// The window text and the Backspaces sent when the client sent CloseStream.
+        at_stop: (String, usize),
+        /// The last interim before CloseStream, as the session joins it (trimmed).
+        last_interim_before_stop: String,
+        /// The text of the stream's last TranscriptText message: Claude's final transcript.
+        final_text: String,
+    }
+
+    /// Feeds a stored stream through the Claude client's message handling and the session's live
+    /// path, checking after every event that the window holds exactly what the session counts as
+    /// typed. Ends the dictation as `consume` does.
+    fn replay(
+        name: &str,
+        stream: &str,
+        out: &mut Output,
+        keyboard: &FakeKeyboard,
+        log: &Log,
+    ) -> Replay {
+        let mut utterance = Utterance::default();
+        let mut at_stop = None;
+        let mut last_interim = String::new();
+        let mut last_interim_before_stop = String::new();
+        let mut final_text = String::new();
+        for line in stream.lines() {
+            let entry: serde_json::Value = serde_json::from_str(line).unwrap();
+            if entry.get("close_stream").is_some() {
+                at_stop = Some((keyboard.text(), keyboard.backspaces()));
+                last_interim_before_stop = last_interim.trim().to_owned();
+                continue;
+            }
+            let raw = entry["raw"].as_str().unwrap();
+            let message: serde_json::Value = serde_json::from_str(raw).unwrap();
+            if message["type"] == "TranscriptText" {
+                final_text = message["data"].as_str().unwrap().to_owned();
+            }
+            if let Some(event) = utterance.server_text(raw) {
+                if let Event::Interim(text) = &event {
+                    last_interim.clone_from(text);
+                }
+                take(out, event);
+            }
+            // A dry run counts the text as typed without sending it.
+            if !out.dry_run {
+                assert_eq!(
+                    keyboard.text(),
+                    out.typed,
+                    "{name}: window and typed text differ"
+                );
+            }
+        }
+        if let Some(event) = utterance.endpoint() {
+            take(out, event);
+        }
+        finish_with(out, &Settings::default(), log, TARGET_GRACE);
+        // A dry run counts the text as typed without sending it.
+        if !out.dry_run {
+            assert_eq!(
+                keyboard.text(),
+                out.typed,
+                "{name}: window and typed text differ at the end"
+            );
+        }
+        Replay {
+            at_stop: at_stop.expect("the stream has a CloseStream marker"),
+            last_interim_before_stop,
+            final_text,
+        }
+    }
+
+    #[test]
+    fn stored_claude_streams_are_typed_word_by_word_and_end_on_the_final_text() {
+        for (name, stream, s1_backspaces) in STREAMS {
+            let log = Log::default();
+            let keyboard = FakeKeyboard::new(&log);
+            let mut out = output(&keyboard, true, Provider::Claude, false);
+            let replay = replay(name, stream, &mut out, &keyboard, &log);
+            let (text_at_stop, backspaces_at_stop) = replay.at_stop;
+            assert_eq!(
+                backspaces_at_stop, 0,
+                "{name}: no Backspace before CloseStream"
+            );
+            assert_eq!(
+                text_at_stop, replay.last_interim_before_stop,
+                "{name}: every word recognised before the stop is typed by then"
+            );
+            assert_eq!(
+                keyboard.text(),
+                replay.final_text,
+                "{name}: the window ends on the final text"
+            );
+            assert_eq!(
+                keyboard.backspaces(),
+                s1_backspaces,
+                "{name}: Backspaces as counted in S1"
+            );
+        }
+    }
+
+    #[test]
+    fn a_dry_run_replay_sends_nothing() {
+        let (name, stream, _) = STREAMS[1];
+        let log = Log::default();
+        let keyboard = FakeKeyboard::new(&log);
+        let mut out = output(&keyboard, true, Provider::Claude, true);
+        let replay = replay(name, stream, &mut out, &keyboard, &log);
+        assert!(
+            log.lock().unwrap().is_empty(),
+            "a dry run typed: {:?}",
+            log.lock().unwrap()
+        );
+        assert_eq!(keyboard.text(), "");
+        assert_eq!(keyboard.backspaces(), 0);
+        assert!(!replay.final_text.is_empty());
+    }
+
+    /// Types "Für den Test" live, as interims arrive.
+    fn typed_live(keyboard: &Arc<FakeKeyboard>) -> Output {
+        let mut out = output(keyboard, true, Provider::Claude, false);
+        for text in ["Für", "Für den", "Für den Test"] {
+            interim(&mut out, text);
+        }
+        assert_eq!(keyboard.text(), "Für den Test");
+        out
+    }
+
+    fn entries(log: &Log) -> Vec<String> {
+        log.lock().unwrap().clone()
+    }
+
+    #[test]
+    fn an_inactive_window_gets_nothing_and_one_flush_catches_up() {
+        let log = Log::default();
+        let keyboard = FakeKeyboard::new(&log);
+        let mut out = output(&keyboard, true, Provider::Claude, false);
+        interim(&mut out, "Für");
+        interim(&mut out, "Für den");
+        keyboard.focus(OTHER);
+        interim(&mut out, "Für den Test");
+        interim(&mut out, "Führ den Test.");
+        assert_eq!(
+            entries(&log),
+            ["type Für", "type  den"],
+            "nothing while inactive"
+        );
+        keyboard.focus(TARGET);
+        take(&mut out, Event::Final("Führ den Test.".to_owned()));
+        assert_eq!(
+            entries(&log),
+            ["type Für", "type  den", "bs 5", "type hr den Test."],
+            "one flush applies the whole difference"
+        );
+        assert_eq!(keyboard.text(), "Führ den Test.");
+    }
+
+    #[test]
+    fn held_modifier_keys_hold_back_backspace() {
+        let log = Log::default();
+        let keyboard = FakeKeyboard::new(&log);
+        let mut out = typed_live(&keyboard);
+        keyboard.hold_keys(true);
+        interim(&mut out, "Führ den Test.");
+        assert!(
+            !entries(&log).iter().any(|entry| entry.starts_with("bs")),
+            "Backspace sent while a modifier key was held: {:?}",
+            entries(&log)
+        );
+        assert_eq!(
+            keyboard.text(),
+            "Für den Test",
+            "nothing typed before the correction"
+        );
+        keyboard.hold_keys(false);
+        take(&mut out, Event::Final("Führ den Test.".to_owned()));
+        assert_eq!(entries(&log)[3..], ["bs 10", "type hr den Test."]);
+        assert_eq!(keyboard.text(), "Führ den Test.");
+    }
+
+    #[test]
+    fn keys_still_held_at_the_end_send_no_backspace_and_report_it() {
+        let log = Log::default();
+        let keyboard = FakeKeyboard::new(&log);
+        let mut out = typed_live(&keyboard);
+        keyboard.hold_keys(true);
+        take(&mut out, Event::Final("Führ den Test.".to_owned()));
+        finish_with(&mut out, &with(false, true), &log, Duration::ZERO);
+        assert_eq!(entries(&log), ["type Für", "type  den", "type  Test"]);
+        assert_eq!(out.error.as_deref(), Some(i18n::text(KEYS_HELD).as_str()));
+    }
+
+    #[test]
+    fn a_window_lost_for_good_gets_no_backspace_and_the_untyped_tail_is_reported() {
+        let log = Log::default();
+        let keyboard = FakeKeyboard::new(&log);
+        let mut out = typed_live(&keyboard);
+        keyboard.focus(OTHER);
+        interim(&mut out, "Führ den Test.");
+        take(&mut out, Event::Final("Führ den Test.".to_owned()));
+        finish_with(&mut out, &with(false, true), &log, Duration::ZERO);
+        assert_eq!(
+            entries(&log),
+            ["type Für", "type  den", "type  Test"],
+            "no Backspace, no Enter"
+        );
+        assert_eq!(out.error.as_deref(), Some(i18n::text(TARGET_LOST).as_str()));
+        // Tests run in English: no test changes the app language.
+        assert_eq!(
+            out.untyped_line().as_deref(),
+            Some("Not typed: \"hr den Test.\"")
+        );
+    }
+
+    #[test]
+    fn the_end_corrects_to_the_final_text_then_presses_enter_then_copies() {
+        let log = Log::default();
+        let keyboard = FakeKeyboard::new(&log);
+        let mut out = typed_live(&keyboard);
+        // The rewrite after the stop arrives while another window is in front.
+        keyboard.focus(OTHER);
+        interim(&mut out, "Führ den Test.");
+        take(&mut out, Event::Final("Führ den Test.".to_owned()));
+        keyboard.focus(TARGET);
+        let notice = finish_with(&mut out, &with(true, true), &log, TARGET_GRACE);
+        assert_eq!(
+            entries(&log),
+            [
+                "type Für",
+                "type  den",
+                "type  Test",
+                "bs 10",
+                "type hr den Test.",
+                "enter",
+                "copy Führ den Test."
+            ]
+        );
+        assert_eq!(notice, None);
+    }
+
+    #[test]
+    fn no_enter_after_a_route_error_and_the_recognised_text_stays() {
+        let log = Log::default();
+        let keyboard = FakeKeyboard::new(&log);
+        let mut out = output(&keyboard, true, Provider::Claude, false);
+        interim(&mut out, "Hallo");
+        interim(&mut out, "Hallo Welt");
+        // claude::run sends the error, then the text recognised so far as the final.
+        take(&mut out, Event::Error("Connection lost.".to_owned()));
+        take(&mut out, Event::Final("Hallo Welt".to_owned()));
+        finish_with(&mut out, &with(true, true), &log, TARGET_GRACE);
+        assert_eq!(
+            entries(&log),
+            ["type Hallo", "type  Welt", "copy Hallo Welt"]
+        );
+        assert_eq!(keyboard.text(), "Hallo Welt");
+        assert_eq!(out.error.as_deref(), Some("Connection lost."));
+    }
+
+    #[test]
+    fn the_codex_route_still_types_whole_finals() {
+        let log = Log::default();
+        let keyboard = FakeKeyboard::new(&log);
+        let mut out = output(&keyboard, true, Provider::Codex, false);
+        interim(&mut out, "Hallo");
+        assert!(
+            entries(&log).is_empty(),
+            "an interim was typed: {:?}",
+            entries(&log)
+        );
+        take(&mut out, Event::Final("Hallo Welt.".to_owned()));
+        interim(&mut out, "Zweiter");
+        take(&mut out, Event::Final("Zweiter Satz.".to_owned()));
+        finish_with(&mut out, &with(false, true), &log, TARGET_GRACE);
+        assert_eq!(
+            entries(&log),
+            ["type Hallo Welt.", "type  Zweiter Satz.", "enter"]
+        );
+    }
+
+    #[test]
+    fn with_live_typing_off_claude_types_once_at_the_end() {
+        let (name, stream, _) = STREAMS[1];
+        let log = Log::default();
+        let keyboard = FakeKeyboard::new(&log);
+        let mut out = output(&keyboard, false, Provider::Claude, false);
+        let replay = replay(name, stream, &mut out, &keyboard, &log);
+        assert_eq!(
+            replay.at_stop,
+            (String::new(), 0),
+            "nothing typed while speaking"
+        );
+        // One flush at the end: only typing (in batches of 32 characters), no Backspace, and
+        // together exactly the final text.
+        let log = entries(&log);
+        assert!(
+            log.iter().all(|entry| entry.starts_with("type ")),
+            "{log:?}"
+        );
+        let typed: String = log.iter().map(|entry| &entry["type ".len()..]).collect();
+        assert_eq!(typed, replay.final_text);
+    }
+    // N4b (2026-12-05): modifier keys between Backspace batches, partly accepted batches, held
+    // text typed in a pause.
+
+    /// Types a sentence of more than 32 characters live, so a correction from its start needs
+    /// two Backspace batches.
+    fn long_sentence_typed_live(keyboard: &Arc<FakeKeyboard>) -> Output {
+        let mut out = output(keyboard, true, Provider::Claude, false);
+        for text in [
+            "Für",
+            "Für zuerst",
+            "Für zuerst npm-install",
+            "Für zuerst npm-install aus und danach npm-run-test.",
+        ] {
+            interim(&mut out, text);
+        }
+        out
+    }
+
+    const REWRITE: &str = "Führ zuerst npm install aus und danach npm run test.";
+
+    #[test]
+    fn a_modifier_key_going_down_mid_correction_stops_backspace_and_keeps_typed_exact() {
+        let log = Log::default();
+        let keyboard = FakeKeyboard::new(&log);
+        let mut out = long_sentence_typed_live(&keyboard);
+        let before = entries(&log).len();
+        keyboard.keys_down_after(1);
+        interim(&mut out, REWRITE);
+        assert_eq!(
+            entries(&log)[before..],
+            ["bs 32"],
+            "nothing more after the key went down"
+        );
+        assert_eq!(keyboard.text(), out.typed);
+        // Released: the next flush continues from what is really in the window.
+        keyboard.hold_keys(false);
+        take(&mut out, Event::Final(REWRITE.to_owned()));
+        assert_eq!(keyboard.text(), REWRITE);
+        assert_eq!(keyboard.text(), out.typed);
+        assert_eq!(
+            keyboard.backspaces(),
+            49,
+            "each typed character deleted once"
+        );
+    }
+
+    #[test]
+    fn a_partly_accepted_typing_batch_is_counted_exactly() {
+        let log = Log::default();
+        let keyboard = FakeKeyboard::new(&log);
+        let mut out = output(&keyboard, true, Provider::Claude, false);
+        keyboard.accept_next(6);
+        interim(&mut out, "Hallo Welt");
+        assert_eq!(keyboard.text(), "Hal");
+        assert_eq!(out.typed, "Hal", "typed holds what landed");
+        assert_eq!(out.error.as_deref(), Some(i18n::text(BLOCKED).as_str()));
+        assert_eq!(out.untyped(), "lo Welt");
+    }
+
+    #[test]
+    fn a_partly_accepted_backspace_batch_is_counted_exactly() {
+        let log = Log::default();
+        let keyboard = FakeKeyboard::new(&log);
+        let mut out = typed_live(&keyboard);
+        keyboard.accept_next(8);
+        interim(&mut out, "Führ den Test.");
+        assert_eq!(keyboard.text(), "Für den ", "4 of 10 Backspaces landed");
+        assert_eq!(out.typed, keyboard.text());
+    }
+
+    /// Runs one step of the dictation loop, or gives up after a second of (paused) time.
+    async fn step_within_a_second(out: &mut Output, events: &mut UnboundedReceiver<Event>) {
+        let _ = tokio::time::timeout(Duration::from_secs(1), next_step(out, events)).await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn held_text_is_typed_in_a_pause_once_the_window_is_back() {
+        let log = Log::default();
+        let keyboard = FakeKeyboard::new(&log);
+        let mut out = output(&keyboard, true, Provider::Claude, false);
+        let (events_tx, mut events) = mpsc::unbounded_channel();
+        keyboard.focus(OTHER);
+        events_tx
+            .send(Event::Interim("Hallo Welt".to_owned()))
+            .unwrap();
+        assert_eq!(next_step(&mut out, &mut events).await, Some(true));
+        assert_eq!(
+            keyboard.text(),
+            "",
+            "nothing while another window is in front"
+        );
+        keyboard.focus(TARGET);
+        // A pause: no event arrives and the route is still running.
+        let started = tokio::time::Instant::now();
+        step_within_a_second(&mut out, &mut events).await;
+        assert_eq!(keyboard.text(), "Hallo Welt");
+        assert!(started.elapsed() <= RECHECK, "typed within one re-check");
+        drop(events_tx);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_correction_held_by_modifier_keys_goes_out_in_a_pause_once_they_are_released() {
+        let log = Log::default();
+        let keyboard = FakeKeyboard::new(&log);
+        let mut out = output(&keyboard, true, Provider::Claude, false);
+        let (events_tx, mut events) = mpsc::unbounded_channel();
+        for text in ["Für", "Für den", "Für den Test"] {
+            events_tx.send(Event::Interim(text.to_owned())).unwrap();
+            next_step(&mut out, &mut events).await;
+        }
+        assert_eq!(keyboard.text(), "Für den Test");
+        keyboard.hold_keys(true);
+        events_tx
+            .send(Event::Interim("Führ den Test.".to_owned()))
+            .unwrap();
+        assert_eq!(next_step(&mut out, &mut events).await, Some(true));
+        assert_eq!(
+            keyboard.text(),
+            "Für den Test",
+            "no Backspace while a key is held"
+        );
+        keyboard.hold_keys(false);
+        step_within_a_second(&mut out, &mut events).await;
+        assert_eq!(keyboard.text(), "Führ den Test.");
+        assert_eq!(out.typed, keyboard.text());
+        drop(events_tx);
     }
 }

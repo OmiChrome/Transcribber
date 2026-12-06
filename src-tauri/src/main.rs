@@ -5,6 +5,7 @@ mod auth;
 mod autostart;
 mod chrome;
 mod clipboard;
+mod diff;
 mod i18n;
 mod inject;
 mod overlay;
@@ -27,7 +28,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 use crate::i18n::{text, Language};
 use crate::session::Phase;
-use crate::settings::Settings;
+use crate::settings::{Hotkey, Settings};
 
 /// Command-line flag for testing: everything runs, but nothing is typed, Enter is never pressed and
 /// the clipboard is never touched.
@@ -44,6 +45,8 @@ pub struct AppState {
     /// False when the configured hotkey is not registered (taken by another app, or the
     /// settings window is recording a new one).
     pub hotkey_ok: AtomicBool,
+    /// The same for the second hotkey; true while none is set.
+    pub second_hotkey_ok: AtomicBool,
     pub dry_run: bool,
     /// A message for the settings window that it has not shown yet.
     pub notice: Mutex<Option<String>>,
@@ -74,11 +77,54 @@ fn hotkey_outcome(changed: bool, registration: Option<Result<(), String>>) -> Re
     }
 }
 
-/// What a save reports besides success: whether the hotkey is registered now.
-#[derive(Serialize)]
+/// What registering the shortcuts gave: the first one's result, and the second one's when a
+/// second hotkey is set.
+struct Registration {
+    first: Result<(), String>,
+    second: Option<Result<(), String>>,
+}
+
+impl Registration {
+    fn report(&self) -> HotkeyReport {
+        HotkeyReport {
+            hotkey_ok: self.first.is_ok(),
+            second_hotkey_ok: self.second.as_ref().is_none_or(Result::is_ok),
+        }
+    }
+}
+
+/// Whether each hotkey is registered now (a second hotkey that is not set counts as registered).
+/// A save, `hotkey_status` and the end of a recording report it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct SaveReport {
+struct HotkeyReport {
     hotkey_ok: bool,
+    second_hotkey_ok: bool,
+}
+
+/// Whether a save registers the shortcuts again: when either changed, and to retry one that is
+/// not registered at the moment.
+fn needs_registration(first_changed: bool, second_changed: bool, now: HotkeyReport) -> bool {
+    first_changed || second_changed || !now.hotkey_ok || !now.second_hotkey_ok
+}
+
+/// How a save goes on after the hotkey step, for both keys (see `hotkey_outcome`).
+/// `registration` is `None` when nothing had to be registered.
+fn save_outcome(
+    first_changed: bool,
+    second_changed: bool,
+    registration: Option<Registration>,
+) -> Result<HotkeyReport, String> {
+    let Some(registration) = registration else {
+        return Ok(HotkeyReport {
+            hotkey_ok: true,
+            second_hotkey_ok: true,
+        });
+    };
+    Ok(HotkeyReport {
+        hotkey_ok: hotkey_outcome(first_changed, Some(registration.first))?,
+        second_hotkey_ok: hotkey_outcome(second_changed, registration.second)?,
+    })
 }
 
 #[tauri::command]
@@ -86,24 +132,25 @@ fn save_settings(
     app: AppHandle,
     state: State<'_, AppState>,
     settings: Settings,
-) -> Result<SaveReport, String> {
+) -> Result<HotkeyReport, String> {
     settings.validate()?;
     let previous = lock(&state.settings).clone();
-    let hotkey_changed = previous.hotkey != settings.hotkey;
-    // Also retries an unchanged hotkey that is not registered at the moment.
-    let registration = (hotkey_changed || !state.hotkey_ok.load(Ordering::SeqCst))
-        .then(|| register_hotkey(&app, &settings.hotkey));
-    let hotkey_ok = match hotkey_outcome(hotkey_changed, registration) {
-        Ok(registered) => registered,
+    let first_changed = previous.hotkey != settings.hotkey;
+    let second_changed = previous.second_hotkey != settings.second_hotkey;
+    let hotkey_changed = first_changed || second_changed;
+    let registration = needs_registration(first_changed, second_changed, hotkey_report(&state))
+        .then(|| register_hotkeys(&app, &settings));
+    let report = match save_outcome(first_changed, second_changed, registration) {
+        Ok(report) => report,
         Err(message) => {
-            let _ = register_hotkey(&app, &previous.hotkey);
+            register_hotkeys(&app, &previous);
             return Err(message);
         }
     };
     if previous.autostart != settings.autostart {
         if let Err(message) = sync_autostart(settings.autostart) {
             if hotkey_changed {
-                let _ = register_hotkey(&app, &previous.hotkey);
+                register_hotkeys(&app, &previous);
             }
             return Err(message);
         }
@@ -111,7 +158,7 @@ fn save_settings(
     if let Err(err) = settings::save(&state.config_dir, &settings) {
         eprintln!("settings not saved: {err}");
         if hotkey_changed {
-            let _ = register_hotkey(&app, &previous.hotkey);
+            register_hotkeys(&app, &previous);
         }
         if previous.autostart != settings.autostart {
             let _ = sync_autostart(previous.autostart);
@@ -123,7 +170,7 @@ fn save_settings(
     if previous.app_language != language {
         apply_language(&app, language);
     }
-    Ok(SaveReport { hotkey_ok })
+    Ok(report)
 }
 
 /// The string table of the current app language, for a window that has just opened.
@@ -149,19 +196,22 @@ fn apply_language(app: &AppHandle, language: Language) {
     let _ = app.emit(LANGUAGE_EVENT, i18n::Strings::current());
 }
 
-/// While the settings window records a new hotkey, the current one is released, so pressing it
-/// is recorded instead of starting a dictation.
+/// While the settings window records a new hotkey, both hotkeys are released, so pressing either
+/// is recorded instead of starting a dictation. Ending the recording registers both again and
+/// reports which are registered.
 #[tauri::command]
-fn set_hotkey_capture(app: AppHandle, capturing: bool) -> Result<(), String> {
+fn set_hotkey_capture(app: AppHandle, capturing: bool) -> Result<HotkeyReport, String> {
     if capturing {
         let state = app.state::<AppState>();
         state.hotkey_ok.store(false, Ordering::SeqCst);
+        state.second_hotkey_ok.store(false, Ordering::SeqCst);
         app.global_shortcut().unregister_all().map_err(|err| {
-            eprintln!("hotkey not released: {err}");
+            eprintln!("hotkeys not released: {err}");
             text("hotkey.releaseFailed")
-        })
+        })?;
+        Ok(hotkey_report(&state))
     } else {
-        restore_hotkey(&app)
+        Ok(restore_hotkeys(&app))
     }
 }
 
@@ -193,8 +243,15 @@ fn take_notice(state: State<'_, AppState>) -> Option<String> {
 }
 
 #[tauri::command]
-fn hotkey_status(state: State<'_, AppState>) -> bool {
-    state.hotkey_ok.load(Ordering::SeqCst)
+fn hotkey_status(state: State<'_, AppState>) -> HotkeyReport {
+    hotkey_report(&state)
+}
+
+fn hotkey_report(state: &AppState) -> HotkeyReport {
+    HotkeyReport {
+        hotkey_ok: state.hotkey_ok.load(Ordering::SeqCst),
+        second_hotkey_ok: state.second_hotkey_ok.load(Ordering::SeqCst),
+    }
 }
 
 /// Release builds keep the Run entry in step with the setting; debug builds never touch it, so a
@@ -216,31 +273,44 @@ fn notify_settings(app: &AppHandle, message: &str) {
     show_settings(app);
 }
 
-/// Replaces the registered toggle shortcut. Only one global shortcut is ever registered.
-/// Keeps `AppState::hotkey_ok` in step with what is actually registered.
-fn register_hotkey(app: &AppHandle, hotkey: &str) -> Result<(), String> {
+/// Replaces the registered toggle shortcuts with those of `settings`: the first hotkey, and the
+/// second one when it is set. Keeps `AppState::hotkey_ok` and `second_hotkey_ok` in step with
+/// what is actually registered.
+fn register_hotkeys(app: &AppHandle, settings: &Settings) -> Registration {
     let state = app.state::<AppState>();
     let shortcuts = app.global_shortcut();
-    let result = shortcuts
-        .unregister_all()
-        .map_err(|err| {
-            eprintln!("hotkey not released: {err}");
-            text("hotkey.releaseFailed")
-        })
-        .and_then(|()| {
+    let released = shortcuts.unregister_all().map_err(|err| {
+        eprintln!("hotkeys not released: {err}");
+        text("hotkey.releaseFailed")
+    });
+    let mut registration = Registration {
+        first: Err(text("hotkey.unavailable")),
+        second: None,
+    };
+    for (key, hotkey) in settings.shortcuts() {
+        let result = released.clone().and_then(|()| {
             shortcuts.register(hotkey).map_err(|err| {
                 eprintln!("hotkey {hotkey} not registered: {err}");
                 text("hotkey.unavailable")
             })
         });
-    state.hotkey_ok.store(result.is_ok(), Ordering::SeqCst);
-    result
+        match key {
+            Hotkey::First => registration.first = result,
+            Hotkey::Second => registration.second = Some(result),
+        }
+    }
+    let report = registration.report();
+    state.hotkey_ok.store(report.hotkey_ok, Ordering::SeqCst);
+    state
+        .second_hotkey_ok
+        .store(report.second_hotkey_ok, Ordering::SeqCst);
+    registration
 }
 
-/// Registers the saved hotkey again (after recording a new one was cancelled or the window closed).
-fn restore_hotkey(app: &AppHandle) -> Result<(), String> {
-    let hotkey = lock(&app.state::<AppState>().settings).hotkey.clone();
-    register_hotkey(app, &hotkey)
+/// Registers the saved hotkeys again (after recording a new one ended or the window closed).
+fn restore_hotkeys(app: &AppHandle) -> HotkeyReport {
+    let settings = lock(&app.state::<AppState>().settings).clone();
+    register_hotkeys(app, &settings).report()
 }
 
 /// Builds a window declared in tauri.conf.json (all are declared with "create": false).
@@ -293,7 +363,8 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
-            "toggle" => session::toggle(app),
+            // The tray menu starts with the first key's microphone.
+            "toggle" => session::toggle(app, Hotkey::First),
             "settings" => show_settings(app),
             "quit" => app.exit(0),
             _ => {}
@@ -329,9 +400,11 @@ fn main() {
         }))
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
-                .with_handler(|app, _shortcut, event| {
+                .with_handler(|app, shortcut, event| {
                     if event.state() == ShortcutState::Pressed {
-                        session::toggle(app);
+                        // Each shortcut starts with its own microphone; either one stops.
+                        let key = lock(&app.state::<AppState>().settings).hotkey_of(shortcut);
+                        session::toggle(app, key);
                     }
                 })
                 .build(),
@@ -342,13 +415,14 @@ fn main() {
             let settings = settings::load(&config_dir);
             // Before anything builds a text: the tray menu below and every message after it.
             i18n::set(settings.app_language);
-            let hotkey = settings.hotkey.clone();
+            let saved = settings.clone();
             let autostart_enabled = settings.autostart;
             app.manage(AppState {
                 settings: Mutex::new(settings),
                 phase: Mutex::new(Phase::Idle),
                 config_dir,
                 hotkey_ok: AtomicBool::new(false),
+                second_hotkey_ok: AtomicBool::new(true),
                 dry_run,
                 notice: Mutex::new(None),
             });
@@ -361,8 +435,8 @@ fn main() {
             if let Err(message) = sync_autostart(autostart_enabled) {
                 eprintln!("{message}");
             }
-            let hotkey_ok = register_hotkey(app.handle(), &hotkey).is_ok();
-            if first_run || !hotkey_ok {
+            let report = register_hotkeys(app.handle(), &saved).report();
+            if first_run || !report.hotkey_ok || !report.second_hotkey_ok {
                 show_settings(app.handle());
             }
             Ok(())
@@ -383,8 +457,9 @@ fn main() {
             // Closing the window while it records a hotkey must not leave the app without one.
             WindowEvent::Destroyed if window.label() == "settings" => {
                 let app = window.app_handle();
-                if !app.state::<AppState>().hotkey_ok.load(Ordering::SeqCst) {
-                    let _ = restore_hotkey(app);
+                let report = hotkey_report(&app.state::<AppState>());
+                if !report.hotkey_ok || !report.second_hotkey_ok {
+                    restore_hotkeys(app);
                 }
             }
             _ => {}
@@ -482,5 +557,122 @@ mod tests {
         );
         assert_eq!(hotkey_outcome(false, Some(Ok(()))), Ok(true));
         assert_eq!(hotkey_outcome(false, None), Ok(true));
+    }
+
+    // Part A (2026-12-05): two shortcuts. No real global shortcut is registered here; the tests
+    // cover the decisions around registering.
+
+    fn report(hotkey_ok: bool, second_hotkey_ok: bool) -> HotkeyReport {
+        HotkeyReport {
+            hotkey_ok,
+            second_hotkey_ok,
+        }
+    }
+
+    fn registered(
+        first: Result<(), &str>,
+        second: Option<Result<(), &str>>,
+    ) -> Option<Registration> {
+        Some(Registration {
+            first: first.map_err(str::to_owned),
+            second: second.map(|result| result.map_err(str::to_owned)),
+        })
+    }
+
+    #[test]
+    fn a_new_second_key_that_cannot_be_registered_stops_the_save() {
+        assert_eq!(
+            save_outcome(false, true, registered(Ok(()), Some(Err("taken")))),
+            Err("taken".to_owned()),
+            "a second key another app holds must not be saved"
+        );
+        assert_eq!(
+            save_outcome(false, true, registered(Ok(()), Some(Ok(())))),
+            Ok(report(true, true))
+        );
+    }
+
+    #[test]
+    fn an_unchanged_second_key_held_by_another_app_does_not_block_other_settings() {
+        assert_eq!(
+            save_outcome(false, false, registered(Ok(()), Some(Err("taken")))),
+            Ok(report(true, false)),
+            "the other fields are saved and the second key is reported as not registered"
+        );
+    }
+
+    #[test]
+    fn a_removed_second_key_is_reported_as_fine() {
+        // Removing it registers only the first key; there is no second result.
+        assert_eq!(
+            save_outcome(false, true, registered(Ok(()), None)),
+            Ok(report(true, true))
+        );
+        assert_eq!(
+            registered(Ok(()), None).map(|r| r.report()),
+            Some(report(true, true))
+        );
+    }
+
+    #[test]
+    fn a_new_first_key_that_cannot_be_registered_still_stops_the_save() {
+        assert_eq!(
+            save_outcome(true, false, registered(Err("taken"), Some(Ok(())))),
+            Err("taken".to_owned())
+        );
+        assert_eq!(save_outcome(false, false, None), Ok(report(true, true)));
+    }
+
+    #[test]
+    fn changing_or_removing_the_second_key_registers_again() {
+        let fine = report(true, true);
+        assert!(
+            needs_registration(false, true, fine),
+            "second key changed or removed"
+        );
+        assert!(needs_registration(true, false, fine), "first key changed");
+        assert!(
+            needs_registration(false, false, report(true, false)),
+            "an unchanged second key that is not registered is tried again"
+        );
+        assert!(needs_registration(false, false, report(false, true)));
+        assert!(!needs_registration(false, false, fine), "nothing to do");
+    }
+
+    #[test]
+    fn the_registration_report_names_each_key() {
+        let both = registered(Ok(()), Some(Err("taken"))).map(|r| r.report());
+        assert_eq!(both, Some(report(true, false)));
+        let first = registered(Err("taken"), Some(Ok(()))).map(|r| r.report());
+        assert_eq!(first, Some(report(false, true)));
+    }
+
+    #[test]
+    fn recording_a_hotkey_releases_both_and_the_settings_page_waits_for_the_report() {
+        // set_hotkey_capture(true) releases every shortcut (unregister_all) and marks both as not
+        // registered; ending it registers both again. The page shows the report for each key.
+        let source = include_str!("main.rs");
+        let capture = source
+            .split("fn set_hotkey_capture")
+            .nth(1)
+            .and_then(|rest| rest.split("\n}\n").next())
+            .unwrap_or_default();
+        assert!(
+            capture.contains("unregister_all"),
+            "capture must release every shortcut"
+        );
+        assert!(
+            capture.contains("second_hotkey_ok.store(false"),
+            "the second key must be marked released"
+        );
+        assert!(
+            capture.contains("restore_hotkeys"),
+            "ending the recording must register both again"
+        );
+        let script = include_str!("../../ui/settings.js");
+        assert!(
+            script.contains("showHotkeyState(report)"),
+            "the settings page must show the report of both keys after a recording"
+        );
     }
 }

@@ -68,6 +68,20 @@
       </div>
     </section>
 
+    <section class="section" aria-labelledby="second-title">
+      <h2 id="second-title" class="section-title" data-i18n="secondKey.title"></h2>
+      <div class="hotkey-row">
+        <div class="keys" id="second-keys" aria-live="polite"></div>
+        <button type="button" id="second-remove" class="button" data-i18n="secondKey.remove" aria-describedby="second-title" hidden></button>
+        <button type="button" id="second-change" class="button" aria-describedby="second-title"></button>
+      </div>
+      <p class="message" id="second-message" role="status"></p>
+      <div class="row">
+        <label class="row-label" for="second-microphone"><span data-i18n="mic.label"></span><small id="second-microphone-hint"></small></label>
+        <span class="select"><select id="second-microphone" aria-describedby="second-microphone-hint" disabled></select></span>
+      </div>
+    </section>
+
     <section class="section" aria-labelledby="typing-title">
       <h2 id="typing-title" class="section-title" data-i18n="typing.title"></h2>
       <label class="row">

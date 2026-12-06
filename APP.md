@@ -92,9 +92,13 @@ Terminal; fertige Sätze erscheinen schon während des Sprechens.
    sichtbar. Über das Symbol öffnet sich das Einstellungsfenster.
 2. Der Projektverantwortliche klickt in das Zielfenster, etwa ein Terminal.
 3. Der Hotkey startet die Aufnahme; das Overlay erscheint unten mittig.
-4. Das Overlay zeigt den erkannten Text live. Jeder Satz wird in das Fenster mit dem
-   Fokus getippt, sobald er final ist. Antwort des Projektverantwortlichen am
-   03.12.2026: „Finale Sätze live tippen“. Korrekturen per Rücktaste gibt es nicht.
+4. Das Overlay zeigt den erkannten Text live. Auf der Route Claude Code wird der Text
+   bei eingeschaltetem „Beim Sprechen tippen“ Wort für Wort und leicht verzögert in das
+   Fenster mit dem Fokus getippt; ändert Claude ein schon getipptes Wort nachträglich,
+   löscht die App es per Rücktaste und tippt es neu. Auf der Route Codex wird jeder
+   Abschnitt getippt, sobald er final ist. Ursprünglich galt die Antwort des
+   Projektverantwortlichen vom 03.12.2026: „Finale Sätze live tippen“, ohne Korrekturen
+   per Rücktaste; am 05.12.2026 hat er das abgelöst (siehe „Live-Text“).
 5. Ein zweiter Druck auf den Hotkey beendet die Aufnahme, finalisiert, tippt den Rest
    und löst, wenn eingestellt, Enter aus.
 
@@ -124,7 +128,11 @@ höhere. Rangfolge und Wortlaut sind ein *(Vorschlag)*.
    Projektverantwortlichen und das Fenster, in dem er arbeitet. Deshalb nimmt das
    Overlay nie den Fokus, und Text wird per Unicode-Tippen eingegeben. Deshalb
    nicht: Einfügen über die Zwischenablage, Fenster, die sich in den Vordergrund
-   schieben, Korrekturen per Rücktaste im Zielfenster.
+   schieben. Korrekturen per Rücktaste im Zielfenster gibt es nur in einem Fall, den
+   der Projektverantwortliche am 05.12.2026 gewählt hat (siehe „Live-Text“): Beim
+   Wort-für-Wort-Tippen auf der Route Claude Code löscht die App Text, den sie im
+   selben Diktat selbst getippt hat und den Claude geändert hat, und tippt ihn neu.
+   Sie löscht nie anderen Text und nie, solange eine Zusatztaste gedrückt ist.
 2. **Schnell im heißen Pfad:** Im Wortlaut: „Sie soll so schnell wie möglich in der
    Performance laufen“. Deshalb läuft alles vom Hotkey über Aufnahme und Netz bis
    zum Tippen in Rust, und das Einstellungsfenster wird erst erzeugt, wenn es
@@ -181,19 +189,37 @@ Ausweichlösung, die ihren Zweck aushebelt.
 - **Hotkey:** Ein globaler Hotkey als „An-Aus-Toggle-Button“ (Wortlaut), in den
   Einstellungen änderbar. Standard ist Strg+Umschalt+Leertaste, umgesetzt mit
   `tauri-plugin-global-shortcut`. Vor dem Tippen wartet die App, bis alle
-  Zusatztasten losgelassen sind. *(Vorschlag)*
+  Zusatztasten losgelassen sind. *(Vorschlag)* Dazu kommt ein zweiter, optionaler
+  Hotkey für ein zweites Mikrofon, im Wortlaut am 05.12.2026: „Dann möchten wir noch
+  einbauen, dass man zum Beispiel eine zweite Taste festlegen kann, die auf einem
+  anderen Mikrofon hört, um Transcription zu starten, dass man zwar 2 Tasten hat, für
+  entweder halt das eine Mikrofon oder das andere Mikrofon, was hört in dem Moment, als
+  Audioquelle.“ Auf die Rückfrage gewählt: Nur das Mikrofon unterscheidet sich; Route,
+  Sprache und Schalter gelten für beide Tasten. Standardmäßig ist die zweite Taste
+  nicht belegt.
 - **Transkriptionsrouten:** Zwei Routen, Claude Code und Codex, wie im Abschnitt
   „Transkriptionsrouten“ beschrieben. Im Wortlaut: „In den Einstellungen sollte man
   einstellen können, welche Schnittstelle in dem Moment aktiv ist und genutzt wird.“
 - **Mikrofon:** In den Einstellungen wählbar. Im Wortlaut: „Man sollte einstellen
   können, welches Mikrofon davon genutzt wird“. Aufgenommen wird mit `cpal` über
-  WASAPI und auf 16 kHz Mono PCM16 umgerechnet. *(Vorschlag)*
+  WASAPI und auf 16 kHz Mono PCM16 umgerechnet. *(Vorschlag)* Für den zweiten Hotkey ist ein eigenes Mikrofon wählbar
+  (05.12.2026, siehe „Hotkey“).
 - **Texteingabe:** „Unicode-Tippen“ (03.12.2026); laut Beschreibung der gewählten
   Option `SendInput` mit `KEYEVENTF_UNICODE`, die Zwischenablage bleibt
   unberührt, und es soll in Terminals funktionieren. Ob es das tut, ist am 03.12.2026
   ungeprüft; den Nachweis verlangt Punkt 9 in „Fertig heißt fertig“.
-- **Live-Text:** „Finale Sätze live tippen“ (03.12.2026), wie im Kernablauf
-  beschrieben.
+- **Live-Text:** Im Wortlaut des Projektverantwortlichen am 05.12.2026: „wir möchten
+  hingehen können und das auch zum Beispiel bei so einem Claude Code, Transcription, das
+  Ganze live quasi gepastet wird in das Terminal oder sonstiges“ und „natürlich kann
+  unten dieser Satz gerne weiter dort stehen, aber man kann auch wirklich eigentlich das
+  Ganze live reinpasten, weil ich glaube, oder zumindest so leicht verzögert, weil ich
+  glaube, Claude korrigiert gar nicht so viel nach.“ Auf die Rückfrage gewählt: Ändert
+  Claude ein schon getipptes Wort, korrigiert die App es per Rücktaste; das
+  Wort-für-Wort-Tippen ersetzt auf der Route Claude Code das satzweise Tippen der
+  Einstellung „Beim Sprechen tippen“; die Route Codex bleibt satzweise, weil sie keine
+  Zwischenstände liefert. Wie stark Claude nachkorrigiert und welche Verzögerung daraus
+  folgt, ist am 05.12.2026 gemessen und in `docs/research/2026-12-05-claude-live-transcript.md` belegt. Vorher galt „Finale Sätze
+  live tippen“ (03.12.2026).
 - **Enter nach dem Abschicken:** Als Einstellung, im Wortlaut der Produktvision
   verlangt; standardmäßig aus. *(Vorschlag)*
 - **Zwischenablage:** Im Wortlaut des Projektverantwortlichen am 05.12.2026: „Da
@@ -238,8 +264,8 @@ die Vorgabe, nicht eine Beschreibung des Bestands. *(Vorschlag)*
 | Aufnahme | Mikrofon über `cpal`, Umrechnung auf 16 kHz Mono PCM16 |
 | Route Claude Code | Streaming über WebSocket, liefert vorläufigen und finalen Text |
 | Route Codex | Abschnitte an Sprechpausen schneiden, je Abschnitt eine Anfrage, Ergebnisse in Reihenfolge |
-| Satzpuffer | Sammelt Ereignisse beider Routen, gibt finale Sätze genau einmal frei |
-| Tippen | Wartet auf losgelassene Zusatztasten, tippt per `SendInput`, optional Enter |
+| Satzpuffer | Sammelt Ereignisse beider Routen; hält fest, welcher Text im Fenster stehen soll und welcher schon getippt ist. Finale Abschnitte gibt er genau einmal frei, beim Wort-für-Wort-Tippen auf der Route Claude Code auch den vorläufigen Text; ändert sich schon Getipptes, gibt er Rücktasten bis zur ersten Abweichung und den neuen Rest frei |
+| Tippen | Wartet auf losgelassene Zusatztasten, tippt per `SendInput`, löscht per Rücktaste, optional Enter |
 | Overlay | Zeigt Zustand und Live-Text, ohne Fokus |
 | Einstellungen | Laden, Prüfen und Speichern der JSON-Datei, Einstellungsfenster |
 | Anmeldung | Liest die Tokens der CLI-Anmeldungen nur lesend |
@@ -251,10 +277,12 @@ Ablauf eines Diktats:
    aufgenommen.
 2. Die Aufnahme liefert Audioblöcke an die Route; die Route liefert vorläufigen und
    finalen Text an den Satzpuffer.
-3. Der Satzpuffer gibt vorläufigen Text an das Overlay und finale Sätze an das
-   Tippen.
+3. Der Satzpuffer gibt vorläufigen Text an das Overlay. An das Tippen gibt er auf der
+   Route Codex finale Abschnitte, auf der Route Claude Code bei eingeschaltetem „Beim
+   Sprechen tippen“ den vorläufigen Text Wort für Wort samt Korrekturen per Rücktaste.
 4. Hotkey erneut gedrückt: Die Aufnahme endet, die Route finalisiert, der Rest wird
-   getippt, danach optional Enter.
+   getippt; weicht der finale Text vom schon Getippten ab, wird er per Rücktaste
+   angeglichen. Danach optional Enter.
 
 Getippt wird in das Fenster, das im Moment des Tippens den Fokus hat; das ist eine
 Eigenschaft von `SendInput`. Ob die App das Zielfenster festhält, ist offen (siehe
@@ -275,11 +303,17 @@ Im Wortlaut: „Das gleiche gilt auch für Claude Code. Claude Code bietet auch 
 Schnittstelle an, die wir auch sonst usen können.“ Claude Code 2.1.336 enthält einen
 Sprachmodus, der über eine WebSocket-Verbindung zu `api.anthropic.com` streamt. Die
 App nutzt dieselbe Verbindung: Audio geht fortlaufend als PCM16, der Server antwortet
-mit vorläufigem Text, Text und Endpunkten (`TranscriptEndpoint`), die er an
-Sprechpausen setzt; der Text davor gilt dann als final. Ob ein Endpunkt einem Satz
-entspricht, ist ungeprüft; die App behandelt den Text bis zum Endpunkt als „finalen
-Satz“ (Deutung des bauenden Agenten). Das ist echte Live-Transkription und deshalb
-die vorgeschlagene Standardroute. *(Vorschlag)*
+mit vorläufigem Text, Text und Endpunkten (`TranscriptEndpoint`); der Text vor einem
+Endpunkt gilt als final. Gemessen am 05.12.2026 mit synthetischer Sprache, 20 Läufe
+(`docs/research/2026-12-05-claude-live-transcript.md`): Während des Sprechens kam kein Endpunkt, auch nicht bei Pausen von 1,8 s;
+die Annahme vom 03.12.2026, der Server setze Endpunkte an Sprechpausen, hat sich damit
+nicht bestätigt. Der vorläufige Text wuchs nur Wort für Wort, im Median 716 ms nach dem
+gesprochenen Wort. Erst nach dem Stopp kamen eine Überarbeitung des ganzen Diktats, die
+in 5 von 10 Proben frühere Wörter änderte, und ein einziger Endpunkt. Deshalb tippt die
+App auf dieser Route den vorläufigen Text Wort für Wort und gleicht die Überarbeitung
+per Rücktaste an (siehe „Live-Text“). Echte Sprache kann sich anders verhalten; das
+ist ungeprüft. Das ist echte Live-Transkription und deshalb die vorgeschlagene
+Standardroute. *(Vorschlag)*
 
 ### Route Codex
 
