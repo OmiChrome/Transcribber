@@ -1,6 +1,6 @@
 # Transcribber
 
-Transcribber is a small Windows tray app for dictation. You press a hotkey, talk, and press it again. What you said is typed into the window you started in, whether that is a terminal, a browser, an editor or a chat box. It types the text like a keyboard would, so your window keeps the focus and your clipboard stays untouched, unless you turn on "Copy to clipboard" (see [Using it](#using-it)).
+Transcribber is a small Windows tray app for dictation. Press a shortcut, talk, and press it again. What you said is typed into the window you started in: a terminal, a browser, an editor or a chat box. It types like a keyboard does, so that window keeps the focus and nothing is pasted. The clipboard stays untouched unless you turn on "Copy to clipboard".
 
 <p align="center">
   <img src="docs/screenshots/dictation-bar.png" width="640" alt="The dictation pill at the bottom of the screen while Claude listens: level bars, recognised words in bold, words still being recognised in grey">
@@ -10,10 +10,10 @@ Transcribber has no speech recognition of its own. It sends your voice to one of
 
 | Route | How the text arrives | Sign-in it borrows |
 | --- | --- | --- |
-| Claude | Words appear live in a small bar at the bottom of the screen. Each finished sentence is typed. | Claude Code, signed in with a Claude.ai account |
-| Codex | The bar shows that it is listening. Each sentence is typed after a short pause in your speech. | Codex CLI, signed in with ChatGPT |
+| Claude Code ("Live") | Words appear in the pill while you speak and are typed word by word. When you stop, Claude may rework the text, and Transcribber corrects what it typed with Backspace. | Claude Code, signed in with a Claude.ai account |
+| Codex ("After each pause") | Your speech is cut at pauses (about 0.7 seconds of silence, at the latest every 25 seconds). Each section is typed once Codex has recognised it and is never changed afterwards. | Codex CLI, signed in with ChatGPT |
 
-The app's interface is in German. For the Claude route you choose the dictation language in the settings: German (the default), English, French, Spanish, Italian, Dutch, Polish, Portuguese or Turkish. The Codex route detects the language by itself.
+The app speaks English or German. It starts in German if Windows is in German, otherwise in English, and you can switch it under "App language"; the change applies at once. For the Claude route you choose the dictation language: German (the default), English, French, Spanish, Italian, Dutch, Polish, Portuguese or Turkish. The Codex route detects the language by itself.
 
 ## Install
 
@@ -21,12 +21,12 @@ You need Windows 11 (64-bit), a microphone, and Claude Code or the Codex CLI ins
 
 1. Download `Transcribber_<version>_x64-setup.exe` from the [latest release](../../releases/latest). While the repository is private, you need to be given access first.
 2. Run it. It installs into `%LOCALAPPDATA%\Transcribber` for your Windows user only, adds a Start menu and a desktop shortcut, and does not ask for admin rights. The installer is not code-signed yet, so SmartScreen may stop it: click "More info", then "Run anyway".
-3. Transcribber starts in the tray, the icons next to the clock. If you don't see it there, click the small "^" arrow. The settings window opens by itself at each start until you have changed a setting once.
+3. Transcribber starts in the tray, the icons next to the clock. If you don't see it there, click the small "^" arrow. The settings window opens by itself at every start until you have changed a setting once, and whenever a shortcut could not be registered.
 
-In the settings window you pick the route, the microphone and the hotkey. The default hotkey is Ctrl+Shift+Space (on a German keyboard: Strg+Umschalt+Leertaste).
+In the settings window you pick the route (at the bottom; Claude Code is the default), the microphone (the Windows default unless you choose one) and the shortcut. The default shortcut is Ctrl+Shift+Space (on a German keyboard: Strg+Umschalt+Leertaste).
 
 <p align="center">
-  <img src="docs/screenshots/settings.png" width="420" alt="The settings window in the Claude Code colour: hotkey, sign-in status, microphone, languages, switches, and the route switcher (Claude Code or Codex) at the bottom">
+  <img src="docs/screenshots/settings.png" width="420" alt="The settings window in the Claude Code colour, in English: dictation shortcut, sign-in status, microphone and dictation language, a second key with its own microphone, the three typing switches, app language, start with Windows, and the route switcher (Claude Code or Codex) at the bottom">
 </p>
 
 To update, run the installer of the newer release. Your settings and autostart stay as they are.
@@ -66,22 +66,40 @@ Next to each route, the settings window shows whether a sign-in was found. Token
 
 ## Using it
 
-Click into the window you want to write in, press the hotkey and talk. Press the hotkey again when you are done. The bar at the bottom of the screen shows what is happening and disappears shortly after the last sentence is typed.
+Click into the window you want to write in, press the shortcut and talk. Press it again when you are done. The pill at the bottom of the screen shows the level of your voice, the recognised text and what is happening ("Listening", "Finishing", "Done" or an error). It never takes the focus and disappears shortly after the text is typed.
 
-The hotkey can be a combination or a single key such as F9, Pause or Numpad 0. A single key stops doing its normal job everywhere while Transcribber runs, so pick one you never type with.
+### The shortcut
 
-Text only goes into the window that was active when you pressed the hotkey. If you switch to another window, typing pauses and catches up once you are back. After you stop, Transcribber waits up to 10 seconds for you to return to that window (pressing the hotkey ends the wait). If some text could not be typed, the bar shows the end of it for a few seconds.
+Click "Change" and press the new shortcut; Esc cancels. It can be a combination or a single key such as F9, Pause or Numpad 0. Other apps no longer receive it while Transcribber runs, so a single key stops doing its normal job everywhere; pick one you never type with. Enter or Numpad Enter alone can't be the shortcut while "Press Enter when done" is on. If Windows or another app already uses a shortcut, the settings window says so and you choose another one.
 
-Four switches in the settings window change what happens with the text:
+### A second key with another microphone
 
-| Switch (German label) | What it does |
+You can add a second key that records from another microphone, for example a headset next to your desk microphone. Set it under "Second key" and choose its microphone right below it. Each key starts the same dictation with its own microphone; the route, the dictation language and the switches are the same for both. While a dictation runs, either key stops it. The second key follows the same rules as the first and has to be different from it. "Remove" clears it; it is not set until you choose one. Starting from the tray menu uses the first key's microphone.
+
+### Which window gets the text
+
+Text only goes into the window that was active when you pressed the shortcut. If you start from the tray menu or the settings window, the pill says "Click into a text field", and the first other window you switch to gets the text. If you switch to another window, typing pauses and catches up once you are back. After you stop, Transcribber waits up to 10 seconds for you to return ("Switch back to the window"); either shortcut or the tray menu ends the wait. If some text could not be typed, the pill shows the end of it for a few seconds.
+
+### Typing while you speak
+
+On the Claude route with "Type while speaking" on, each word is typed as soon as Claude recognises it. In tests with synthetic speech, Claude recognised a word a median of 0.7 seconds after it was spoken. If Claude changes a word while you are still speaking, it is corrected the same way as described next; in those tests that never happened. When you stop, Claude sends its final version of the whole dictation, which can differ from what was typed: joined words split up, a misheard word fixed, numbers written differently, a phrase you corrected yourself dropped. Transcribber then deletes back with Backspace to the first character that differs and types the rest, so the window holds exactly Claude's final text before Enter is pressed and the text is copied. In those tests the final version changed nothing in plain dictation, but in texts with technical terms, numbers or self-corrections it reached 30 to 60 words back, so a long correction right after you stop is normal.
+
+Backspace waits while Ctrl, Alt, Shift or Win is held, because Ctrl+Backspace would delete whole words. If such a key stays pressed, the correction is not typed and the pill says so; correct the text yourself then. Backspace only goes to the window you started in, and only as often as the changed part of this dictation's own text needs. It is sent at the cursor, so leave the cursor where it is until the pill says "Done".
+
+On the Codex route each section is typed once it is recognised and is never corrected. With "Type while speaking" off, both routes type everything once, when you stop.
+
+### Switches
+
+| Switch | What it does |
 | --- | --- |
-| "Beim Sprechen tippen" (type while speaking) | On by default: each sentence is typed as soon as it is recognised. Off: everything is typed when you stop. |
-| "Zum Schluss Enter drücken" (press Enter when done) | Presses Enter after the last sentence, which sends a chat message or runs a terminal command. Off by default. |
-| "In die Zwischenablage kopieren" (copy to clipboard) | Off by default. On: when a dictation ends, after the typing and the Enter, the whole recognised text is also put into the clipboard once, including text that could not be typed. The text is still typed, never pasted. Windows may keep the copied text in its clipboard history (Win+V). If another app holds the clipboard, the bar says the text was not copied. |
-| "Mit Windows starten" (start with Windows) | Starts Transcribber when you sign in to Windows. On by default. |
+| "Type while speaking" ("Beim Sprechen tippen") | On by default. Claude route: each word is typed as it is recognised and corrected when you stop. Codex route: each section is typed once it is recognised. Off: everything is typed once, when you stop. |
+| "Press Enter when done" ("Zum Schluss Enter drücken") | Presses Enter after the text, which sends a chat message or runs a terminal command. Off by default. If you are in another window then, it waits for you to come back like the typing does; if you don't, Enter is not pressed and the pill says so. |
+| "Copy to clipboard" ("In die Zwischenablage kopieren") | Off by default. On: when a dictation ends, after the typing and the Enter, the whole recognised text is also put into the clipboard once, including text that could not be typed. The text is still typed, never pasted. Windows may keep the copied text in its clipboard history (Win+V). If another app holds the clipboard, the pill says the text was not copied. |
+| "Start with Windows" ("Mit Windows starten") | Starts Transcribber when you sign in to Windows. On by default. |
 
-A left click on the tray icon opens the settings. The right-click menu can also start and stop a recording and quit the app. Starting Transcribber a second time opens the settings of the copy that is already running.
+### Tray
+
+A left click on the tray icon opens the settings. The right-click menu starts and stops a dictation, opens the settings and quits the app. Closing the settings window keeps Transcribber running in the tray. Starting Transcribber a second time opens the settings of the copy that is already running.
 
 ## What leaves your PC
 
@@ -94,7 +112,10 @@ Both routes use the endpoints that Claude Code and the Codex CLI use internally 
 ## Known limits
 
 - Windows does not let a normal app type into a window that runs as administrator. Start Transcribber as administrator too if you need that.
-- Keyboard software that remaps keys can catch a key before Windows sees it. If your hotkey does nothing, try a different key.
+- Keyboard software that remaps keys can catch a key before Windows sees it. If your shortcut does nothing, try a different key.
+- Corrections count characters, not what you see. Some editors delete an emoji with a skin tone or a flag with a single Backspace, which can then delete a little too much.
+- If you click somewhere else in the same window while a correction is being typed, the Backspaces go where the cursor now is. Wait until the pill says "Done".
+- How much Claude reworks real speech has not been measured; the numbers above come from synthetic speech ([research note](docs/research/2026-12-05-claude-live-transcript.md)).
 
 ## Uninstall
 
@@ -106,7 +127,7 @@ You need Rust with the MSVC toolchain. Node.js is only needed to build the insta
 
 ```powershell
 cd src-tauri
-cargo test                     # unit tests
+cargo test                     # unit tests, including replays of recorded Claude streams
 cargo run -- --dry-run         # debug build: runs everything, but never types, never presses Enter and never touches the clipboard
 cargo build --release          # target\release\transcribber.exe
 ```
@@ -126,14 +147,14 @@ There is no npm step for the app itself. The interface is plain HTML, CSS and Ja
 
 ### Making a release
 
-Raise `version` in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, run `cargo build` in `src-tauri` so that `Cargo.lock` picks up the new version, commit all three files, and push a tag with the same version:
+Raise `version` in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml` and the placeholder in `.github/ISSUE_TEMPLATE/bug.yml`, run `cargo build` in `src-tauri` so that `Cargo.lock` picks up the new version, commit these four files, and push a tag with the same version:
 
 ```powershell
 git tag v<version>
 git push origin v<version>
 ```
 
-The [release workflow](.github/workflows/release.yml) then builds the installer on GitHub, writes `SHA256SUMS.txt` (the agent prompt above checks it) and creates a draft release with both files. Check the draft, write what changed and publish it. Started by hand (Actions, Release, Run workflow), the workflow only builds and keeps the files as a workflow artifact.
+The [release workflow](.github/workflows/release.yml) checks that the tag matches both version fields, builds the installer on GitHub, writes `SHA256SUMS.txt` (the agent prompt above checks it) and creates a draft release with both files. Check the draft, write what changed and publish it. Started by hand (Actions, Release, Run workflow), the workflow only builds, writes the checksum and keeps both files as a workflow artifact for seven days.
 
 Once the repository is public, the workflow also attests where the installer was built. Anyone can check that with:
 
@@ -145,20 +166,23 @@ gh attestation verify Transcribber_<version>_x64-setup.exe --repo maystudios/Tra
 
 - [APP.md](APP.md): goals, fixed decisions and working rules for the people and AI agents who work on the app (German).
 - [DESIGN.md](DESIGN.md): how the app looks and moves, with the reasons.
+- [docs/research/](docs/research/): how the two speech endpoints work, and how the Claude stream reworks its text, with measurements.
 - [anti-slop/](anti-slop/): the design audit and the checks it passed before delivery.
 
 ## Code map
 
 | File | What it does |
 | --- | --- |
-| `src-tauri/src/main.rs` | tray, windows, commands, hotkey registration |
-| `src-tauri/src/session.rs` | one dictation from start to finish: typing, Enter, updates for the bar |
+| `src-tauri/src/main.rs` | tray, windows, commands, registration of both shortcuts |
+| `src-tauri/src/session.rs` | one dictation from start to finish: live typing and corrections, Enter, clipboard, updates for the pill |
+| `src-tauri/src/diff.rs` | the Backspaces and text that turn what was typed into what Claude now says |
 | `src-tauri/src/audio.rs` | microphone capture, converted to 16 kHz mono |
 | `src-tauri/src/providers/claude.rs` | Claude voice stream client |
-| `src-tauri/src/providers/codex.rs` | cuts speech at pauses and sends each sentence to Codex in order |
-| `src-tauri/src/inject.rs` | types text and presses Enter through Windows input |
+| `src-tauri/src/providers/codex.rs` | cuts speech at pauses and sends each section to Codex in order |
+| `src-tauri/src/inject.rs` | types text, presses Backspace and Enter through Windows input |
 | `src-tauri/src/clipboard.rs` | puts the whole text into the clipboard when "Copy to clipboard" is on |
-| `src-tauri/src/overlay.rs` | the bar at the bottom of the screen, which never takes the focus |
+| `src-tauri/src/overlay.rs` | the pill at the bottom of the screen, which never takes the focus |
+| `src-tauri/src/i18n.rs` | English and German texts (`src-tauri/i18n/`) |
 | `src-tauri/src/chrome.rs` | rounded window corners |
 | `src-tauri/src/autostart.rs` | the autostart entry in the registry |
 | `src-tauri/src/auth.rs` | reads the CLI sign-in tokens |
