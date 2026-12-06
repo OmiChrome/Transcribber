@@ -113,6 +113,7 @@ Both routes use the endpoints that Claude Code and the Codex CLI use internally 
 
 - Windows does not let a normal app type into a window that runs as administrator. Start Transcribber as administrator too if you need that.
 - Keyboard software that remaps keys can catch a key before Windows sees it. If your shortcut does nothing, try a different key.
+- The pill stays on top of every app window, including other always-on-top windows. Windows still keeps the Start menu, search, the notification centre and games in exclusive fullscreen above it.
 - Corrections count characters, not what you see. Some editors delete an emoji with a skin tone or a flag with a single Backspace, which can then delete a little too much.
 - If you click somewhere else in the same window while a correction is being typed, the Backspaces go where the cursor now is. Wait until the pill says "Done".
 - How much Claude reworks real speech has not been measured; the numbers above come from synthetic speech ([research note](docs/research/2026-12-05-claude-live-transcript.md)).
