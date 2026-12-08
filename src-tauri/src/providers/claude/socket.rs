@@ -14,7 +14,7 @@ use tokio_tungstenite::tungstenite::http::{header, HeaderValue, StatusCode};
 use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 
 use super::segments::StreamId;
-use super::streams::{StreamEvent, StreamEvents, StreamInput, Transport};
+use super::streams::{StreamEvent, StreamEvents, StreamInput, Transport, CONNECT_TIMEOUT};
 use crate::auth;
 use crate::i18n::{text, text_with};
 
@@ -23,8 +23,7 @@ const USER_AGENT: &str = "claude-cli/2.1.336 (external, cli)";
 const KEEP_ALIVE: &str = r#"{"type":"KeepAlive"}"#;
 const CLOSE_STREAM: &str = r#"{"type":"CloseStream"}"#;
 const KEEP_ALIVE_EVERY: Duration = Duration::from_secs(8);
-/// No step may hang a stream: a stuck handshake or send ends it with an error.
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// No step may hang a stream: a stuck handshake (CONNECT_TIMEOUT) or send ends it with an error.
 const SEND_TIMEOUT: Duration = Duration::from_secs(5);
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -123,6 +122,18 @@ fn service_error(detail: &str) -> String {
     }
 }
 
+/// The next input for the server; `None` once the dictation dropped the stream.
+async fn next_input(input: &mut UnboundedReceiver<StreamInput>) -> Option<StreamInput> {
+    let next = input.recv().await;
+    // Input still queued when the dictation dropped the stream (a discarded spare, a closing stream
+    // ended by its timer) is not sent.
+    if input.is_closed() {
+        None
+    } else {
+        next
+    }
+}
+
 /// Opens Claude Code voice streams with the login of this machine.
 pub struct VoiceSocket {
     token: String,
@@ -186,6 +197,12 @@ async fn stream(
             return report(StreamEvent::Failed(text("claude.timeout")));
         }
     };
+    if input.is_closed() {
+        // Dropped while connecting: nothing goes out.
+        let mut socket = socket;
+        let _ = timeout(CLOSE_TIMEOUT, socket.close(None)).await;
+        return;
+    }
     let (mut sink, mut source) = socket.split();
     if !send(&mut sink, Message::Text(KEEP_ALIVE.to_owned())).await {
         eprintln!("Claude voice stream: the first message could not be sent");
@@ -197,7 +214,7 @@ async fn stream(
     let mut finished = false;
     loop {
         tokio::select! {
-            next = input.recv() => match next {
+            next = next_input(&mut input) => match next {
                 Some(StreamInput::Audio(samples)) if !finished => {
                     if !send(&mut sink, Message::Binary(pcm_bytes(&samples))).await {
                         eprintln!("Claude voice stream: audio could not be sent");
@@ -210,6 +227,7 @@ async fn stream(
                     if !finished {
                         finished = true;
                         let _ = send(&mut sink, Message::Text(CLOSE_STREAM.to_owned())).await;
+                        report(StreamEvent::FinishSent);
                     }
                 }
                 // Dropped by the dictation: close without waiting for a result.
@@ -288,6 +306,26 @@ mod tests {
             ServerMessage::Error("boom".to_owned())
         );
         assert_eq!(parse("not json"), ServerMessage::Other);
+    }
+
+    #[tokio::test]
+    async fn a_dropped_stream_sends_none_of_its_queued_input() {
+        let (dictation, mut input) = tokio::sync::mpsc::unbounded_channel();
+        dictation.send(StreamInput::Audio(vec![1])).unwrap();
+        dictation.send(StreamInput::Audio(vec![2])).unwrap();
+        dictation.send(StreamInput::Finish).unwrap();
+        assert_eq!(
+            next_input(&mut input).await,
+            Some(StreamInput::Audio(vec![1])),
+            "queued input goes out while the dictation holds the stream"
+        );
+        // The dictation drops the stream, for example when its timer ended the wait.
+        drop(dictation);
+        assert_eq!(
+            next_input(&mut input).await,
+            None,
+            "nothing queued goes out after the drop, neither audio nor CloseStream"
+        );
     }
 
     #[test]

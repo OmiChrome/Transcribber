@@ -12,10 +12,13 @@ use super::segments::{Segments, StreamId};
 use crate::i18n::text;
 use crate::providers::{AudioRx, Event, EventTx};
 
-/// After CloseStream: give up waiting for a stream's last result after this long in total …
+/// From the moment CloseStream went out: give up waiting for a stream's last result after this long
+/// in total …
 pub const FINALIZE_SAFETY: Duration = Duration::from_secs(5);
 /// … or once that stream has been silent for this long.
 pub const FINALIZE_IDLE: Duration = Duration::from_millis(1_500);
+/// A stream's handshake gives up after this long.
+pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Wait before a new spare is opened after one failed.
 pub const SPARE_RETRY_WAIT: Duration = Duration::from_secs(1);
 /// Spares failing in a row after which the dictation stays on its current stream.
@@ -30,6 +33,8 @@ pub enum StreamEvent {
     Text { text: String, is_final: bool },
     /// The server ended an utterance.
     Endpoint,
+    /// CloseStream went out to the server: the wait for the stream's last result starts.
+    FinishSent,
     /// The server closed the stream after CloseStream.
     Closed,
     /// The stream failed; the message is for the user, its cause is logged where it happened.
@@ -73,25 +78,51 @@ struct Spare {
     connected: bool,
 }
 
-/// A stream that got CloseStream and has not ended yet.
+/// Ends the wait for a closing stream that never sends CloseStream because it does not connect:
+/// its handshake gives up after CONNECT_TIMEOUT at the latest, then the finalize timers.
+const CLOSING_BOUND: Duration = CONNECT_TIMEOUT.saturating_add(FINALIZE_SAFETY);
+
+/// A stream that was told to finish and has not ended yet.
 struct Closing {
     lane: Lane,
+    /// The latest end of the wait, also if CloseStream never goes out.
+    bound: Instant,
+    /// Set once CloseStream went out (the stream may still be connecting when it is told to finish).
+    finalize: Option<Finalize>,
+}
+
+/// The finalize timers of a stream whose CloseStream went out.
+struct Finalize {
     safety: Instant,
     idle: Instant,
 }
 
 impl Closing {
     fn new(lane: Lane) -> Self {
-        let now = Instant::now();
         Self {
             lane,
-            safety: now + FINALIZE_SAFETY,
-            idle: now + FINALIZE_IDLE,
+            bound: Instant::now() + CLOSING_BOUND,
+            finalize: None,
+        }
+    }
+
+    /// The stream reported `event` at `now`: CloseStream starts the finalize timers, anything after
+    /// it restarts the idle timer.
+    fn heard(&mut self, event: &StreamEvent, now: Instant) {
+        if let Some(finalize) = self.finalize.as_mut() {
+            finalize.idle = now + FINALIZE_IDLE;
+        } else if *event == StreamEvent::FinishSent {
+            self.finalize = Some(Finalize {
+                safety: now + FINALIZE_SAFETY,
+                idle: now + FINALIZE_IDLE,
+            });
         }
     }
 
     fn deadline(&self) -> Instant {
-        self.safety.min(self.idle)
+        self.finalize
+            .as_ref()
+            .map_or(self.bound, |finalize| finalize.safety.min(finalize.idle))
     }
 }
 
@@ -273,7 +304,7 @@ impl<T: Transport> Dictation<T> {
             .iter_mut()
             .find(|closing| closing.lane.id == id)
         {
-            closing.idle = Instant::now() + FINALIZE_IDLE;
+            closing.heard(&event, Instant::now());
         }
         match event {
             StreamEvent::Connected => {
@@ -287,6 +318,7 @@ impl<T: Transport> Dictation<T> {
                 self.forward(events);
             }
             StreamEvent::Endpoint => self.segments.endpoint(id),
+            StreamEvent::FinishSent => {}
             StreamEvent::Closed => self.ended(id, None),
             StreamEvent::Failed(message) => self.ended(id, Some(message)),
         }
@@ -429,6 +461,9 @@ mod tests {
         dropped: bool,
         /// Chunks received after CloseStream; there must be none.
         after_finish: Vec<usize>,
+        /// The handshake is still running: CloseStream is not sent yet. Otherwise the fake reports
+        /// at once that it went out.
+        handshaking: bool,
     }
 
     #[derive(Clone, Default)]
@@ -446,6 +481,7 @@ mod tests {
                 finished: false,
                 dropped: false,
                 after_finish: Vec::new(),
+                handshaking: false,
             });
         }
     }
@@ -537,7 +573,12 @@ mod tests {
                             stream.after_finish.push(tag_of(&chunk));
                         }
                         Ok(StreamInput::Audio(chunk)) => stream.received.push(tag_of(&chunk)),
-                        Ok(StreamInput::Finish) => stream.finished = true,
+                        Ok(StreamInput::Finish) => {
+                            stream.finished = true;
+                            if !stream.handshaking {
+                                let _ = stream.events.send((stream.id, StreamEvent::FinishSent));
+                            }
+                        }
                         Err(TryRecvError::Empty) => break,
                         Err(TryRecvError::Disconnected) => {
                             stream.dropped = true;
@@ -556,6 +597,13 @@ mod tests {
                 .iter()
                 .map(|stream| stream.id)
                 .collect()
+        }
+
+        /// Stream `id` is still connecting: what it is sent waits, CloseStream does not go out.
+        fn handshaking(&self, id: StreamId) {
+            let mut opened = self.transport.opened.lock().unwrap();
+            let stream = opened.iter_mut().find(|stream| stream.id == id).unwrap();
+            stream.handshaking = true;
         }
 
         /// The numbers of the chunks stream `id` received, in order.
@@ -866,6 +914,69 @@ mod tests {
             [final_("Hallo Welt."), interim("Schau")]
         );
         assert!(dictation.state(0).1, "the stream that timed out is closed");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_closing_timers_start_when_close_stream_goes_out_not_at_the_stop() {
+        let mut dictation = Harness::start(true).await;
+        // A short dictation, stopped while the first stream's handshake still runs.
+        dictation.handshaking(0);
+        dictation.feed(speech(500)).await;
+        dictation.stop().await;
+        assert!(dictation.state(0).0, "CloseStream is queued for the stream");
+        tokio::time::sleep(FINALIZE_SAFETY).await;
+        settle().await;
+        assert!(
+            !dictation.task.is_finished(),
+            "longer than both finalize timers, but CloseStream has not gone out: still waiting"
+        );
+        // The handshake completes and CloseStream goes out; the timers count from here.
+        dictation.report(0, StreamEvent::FinishSent).await;
+        tokio::time::sleep(FINALIZE_IDLE - Duration::from_millis(10)).await;
+        settle().await;
+        assert!(!dictation.task.is_finished());
+        dictation.interim(0, "Hallo Welt").await;
+        dictation.report(0, text_final("Hallo Welt.")).await;
+        dictation.report(0, StreamEvent::Closed).await;
+        settle().await;
+        assert!(dictation.task.is_finished());
+        assert_eq!(
+            dictation.events(),
+            [
+                interim("Hallo Welt"),
+                interim("Hallo Welt."),
+                final_("Hallo Welt.")
+            ],
+            "the segment ends with its result"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_closing_stream_that_never_connects_ends_after_the_connect_timeout_and_the_finalize_timers(
+    ) {
+        let mut dictation = Harness::start(true).await;
+        dictation.handshaking(0);
+        dictation.feed(speech(500)).await;
+        dictation.stop().await;
+        let bound = CONNECT_TIMEOUT + FINALIZE_SAFETY;
+        tokio::time::sleep(bound - Duration::from_millis(10)).await;
+        settle().await;
+        assert!(
+            !dictation.task.is_finished(),
+            "the connect may still succeed"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        settle().await;
+        dictation.collect();
+        assert!(
+            dictation.task.is_finished(),
+            "the overall bound ended the wait"
+        );
+        assert!(
+            dictation.state(0).1,
+            "the stream was dropped, so it sends nothing once it connects"
+        );
+        assert_eq!(dictation.events(), Vec::<Event>::new());
     }
 
     #[tokio::test(start_paused = true)]
