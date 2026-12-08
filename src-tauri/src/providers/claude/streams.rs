@@ -201,7 +201,8 @@ impl<T: Transport> Dictation<T> {
         }
     }
 
-    /// One chunk of audio: to the current stream, during a tee to the spare too, then the cut rule.
+    /// One chunk of audio: to the current stream, and during a tee to the spare too, from the chunk
+    /// that started the tee on.
     fn hear(&mut self, samples: Vec<i16>) {
         let Some(current) = &self.current else {
             return;
@@ -215,6 +216,13 @@ impl<T: Transport> Dictation<T> {
         }
         let spare_ready = self.spare.as_ref().is_some_and(|spare| spare.connected);
         let decision = rule.push(&samples, &self.segments.latest(current.id), spare_ready);
+        if decision == Some(Decision::StartTee) {
+            // The chunk that completed the pause goes to the spare too: the next sentence may
+            // already begin in it.
+            if let Some(spare) = &self.spare {
+                spare.lane.send(StreamInput::Audio(samples.clone()));
+            }
+        }
         current.send(StreamInput::Audio(samples));
         match decision {
             None | Some(Decision::StartTee) => {}
@@ -637,15 +645,15 @@ mod tests {
         dictation.feed(silence(PAUSE_MS as usize)).await;
         assert_eq!(
             dictation.received(1),
-            chunks(0..0),
-            "no audio to the spare before the tee"
+            [149],
+            "no audio to the spare before the tee, the chunk that started it included"
         );
         // The tee: the speaker goes on (150 to 169), then the first stream marks the sentence end,
         // and chunk 170 cuts.
         dictation.feed(speech(200)).await;
         assert_eq!(
             dictation.received(1),
-            chunks(150..170),
+            chunks(149..170),
             "the tee sends every chunk to the spare too"
         );
         dictation.interim(0, "Hallo Welt.").await;
@@ -662,7 +670,7 @@ mod tests {
         );
         assert_eq!(
             dictation.received(1),
-            chunks(150..221),
+            chunks(149..221),
             "the second stream got the tee and everything after it"
         );
         assert_eq!(
@@ -670,6 +678,19 @@ mod tests {
             chunks(0..0),
             "the new spare gets nothing outside a tee"
         );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_chunk_that_starts_the_tee_goes_to_the_spare_too() {
+        let mut dictation = Harness::start(true).await;
+        dictation.first_sentence(0, 1, "Hallo Welt").await;
+        dictation.feed(silence(PAUSE_MS as usize)).await;
+        assert_eq!(
+            dictation.received(1),
+            [149],
+            "chunk 149 completed 300 ms of silence and started the tee; the next sentence may begin in it"
+        );
+        assert_eq!(dictation.received(0), chunks(0..150));
     }
 
     #[tokio::test(start_paused = true)]
@@ -682,7 +703,8 @@ mod tests {
         assert!(dictation.state(1).1, "the spare was discarded");
         assert_eq!(
             dictation.received(1),
-            chunks(150..150 + (TEE_WINDOW_MS / 10) as usize)
+            chunks(149..150 + (TEE_WINDOW_MS / 10) as usize),
+            "the chunk that started the tee and the window after it"
         );
         assert_eq!(dictation.received(0), chunks(0..dictation.fed));
     }
@@ -828,7 +850,7 @@ mod tests {
         dictation.feed(speech(10)).await;
         assert!(dictation.state(0).0, "cut during the tee");
         assert_eq!(dictation.received(0), chunks(0..161));
-        assert_eq!(dictation.received(1), chunks(150..161));
+        assert_eq!(dictation.received(1), chunks(149..161));
         dictation.interim(0, "Hallo Welt. Schau").await;
         dictation.interim(1, "Schau").await;
         assert_eq!(

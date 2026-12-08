@@ -15,7 +15,7 @@ pub const MIN_SPEECH_MS: u32 = 250;
 /// What the dictation does after a chunk of audio.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Decision {
-    /// From the next chunk on, send audio to the spare as well.
+    /// Send audio to the spare as well, from this chunk on (it may hold the next sentence's start).
     StartTee,
     /// Close the current stream; the spare becomes the current stream. `tee`: the spare already
     /// has the audio since the tee started, and the old stream's text is trimmed (D3).
@@ -59,7 +59,7 @@ impl CutRule {
         self.tee = None;
     }
 
-    /// Hears one chunk (already sent to the streams) and decides with the current stream's latest
+    /// Hears one chunk and decides with the current stream's latest
     /// text whether to tee or cut. `spare_ready`: a spare is connected.
     pub fn push(&mut self, samples: &[i16], latest: &str, spare_ready: bool) -> Option<Decision> {
         for &sample in samples {
