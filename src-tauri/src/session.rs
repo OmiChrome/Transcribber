@@ -1738,14 +1738,17 @@ mod tests {
     ];
 
     /// Feeds a stored per-sentence run through the segment joining and the session's live path,
-    /// checking after every event that the window holds exactly what the session counts as typed.
-    /// Ends the dictation as `consume` does; returns the finals the session was given.
+    /// checking after every event that the window holds exactly what the session counts as typed,
+    /// and with `finals_only` that it holds exactly the finals so far (each sentence typed at its
+    /// final, nothing of the next one before). Ends the dictation as `consume` does; returns the
+    /// finals the session was given.
     fn replay_segments(
         name: &str,
         run: &str,
         out: &mut Output,
         keyboard: &FakeKeyboard,
         log: &Log,
+        finals_only: bool,
     ) -> Vec<String> {
         let mut segments = Segments::default();
         let mut current: StreamId = 0;
@@ -1755,12 +1758,23 @@ mod tests {
                 if let Event::Final(text) = &event {
                     finals.push(text.clone());
                 }
+                let is_final = matches!(event, Event::Final(_));
                 take(out, event);
                 assert_eq!(
                     keyboard.text(),
                     out.typed,
                     "{name}: window and typed text differ"
                 );
+                if finals_only {
+                    let so_far: Vec<&str> = finals.iter().map(String::as_str).collect();
+                    assert_eq!(
+                        keyboard.text(),
+                        joined(&so_far),
+                        "{name}: after {} final(s) and a {} event the window holds exactly the finals so far",
+                        so_far.len(),
+                        if is_final { "final" } else { "non-final" }
+                    );
+                }
             }
         };
         pass_on(out, segments.begin(current));
@@ -1810,7 +1824,7 @@ mod tests {
             let log = Log::default();
             let keyboard = FakeKeyboard::new(&log);
             let mut out = output(&keyboard, true, Provider::Claude, false).in_mode(LiveMode::Words);
-            let finals = replay_segments(name, run, &mut out, &keyboard, &log);
+            let finals = replay_segments(name, run, &mut out, &keyboard, &log, false);
             assert_eq!(
                 finals, s2_finals,
                 "{name}: the trimmed segment finals, in order"
@@ -1835,7 +1849,8 @@ mod tests {
             let keyboard = FakeKeyboard::new(&log);
             let mut out =
                 output(&keyboard, true, Provider::Claude, false).in_mode(LiveMode::Sentences);
-            replay_segments(name, run, &mut out, &keyboard, &log);
+            let finals = replay_segments(name, run, &mut out, &keyboard, &log, true);
+            assert_eq!(finals, s2_finals, "{name}: every segment final, in order");
             assert_eq!(keyboard.backspaces(), 0, "{name}: no Backspace");
             let entries = entries(&log);
             assert!(
