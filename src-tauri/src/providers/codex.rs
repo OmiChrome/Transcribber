@@ -11,6 +11,7 @@ use serde::Deserialize;
 use tauri::async_runtime::JoinHandle;
 use tokio::sync::mpsc::{self, UnboundedSender};
 
+use super::voice_activity::{VoiceActivity, FRAME_MS};
 use super::{AudioRx, Event, EventTx};
 use crate::audio::TARGET_RATE;
 use crate::auth::{self, CodexAuth};
@@ -19,11 +20,6 @@ use crate::i18n::{text, text_with};
 const ENDPOINT: &str = "https://chatgpt.com/backend-api/transcribe";
 const USER_AGENT: &str = "codex_cli_rs/0.1 (Windows)";
 
-/// 20 ms analysis frames.
-const FRAME: usize = (TARGET_RATE as usize) / 50;
-const FRAME_MS: u32 = 20;
-/// Frame RMS below this (about -44 dBFS) never counts as speech.
-const MIN_THRESHOLD: f32 = 200.0;
 /// A segment needs at least this much speech, otherwise it is dropped (avoids hallucinated text).
 const MIN_SPEECH_MS: u32 = 250;
 /// Silence that ends a sentence.
@@ -32,34 +28,14 @@ const PAUSE_MS: u32 = 700;
 const MAX_SEGMENT_MS: u32 = 25_000;
 /// Audio kept before the first speech frame, so the first syllable is not clipped.
 const PRE_ROLL_MS: u32 = 300;
-/// The first frames (200 ms) only measure the room noise.
-const CALIBRATION_FRAMES: u32 = 10;
-/// Upper bound for the measured noise floor, in case the user was already speaking.
-const MAX_CALIBRATED_FLOOR: f32 = 600.0;
 
-/// Energy-based sentence segmenter with an adaptive noise floor.
+/// Cuts the audio into sentences at speech pauses (see `VoiceActivity`).
+#[derive(Default)]
 pub struct Segmenter {
     buffer: Vec<i16>,
-    frame: Vec<i16>,
     speech_ms: u32,
     silence_ms: u32,
-    noise_floor: f32,
-    calibration_frames: u32,
-    calibration_sum: f32,
-}
-
-impl Default for Segmenter {
-    fn default() -> Self {
-        Self {
-            buffer: Vec::new(),
-            frame: Vec::with_capacity(FRAME),
-            speech_ms: 0,
-            silence_ms: 0,
-            noise_floor: 100.0,
-            calibration_frames: 0,
-            calibration_sum: 0.0,
-        }
-    }
+    voice: VoiceActivity,
 }
 
 impl Segmenter {
@@ -67,9 +43,9 @@ impl Segmenter {
     pub fn push(&mut self, samples: &[i16]) -> Vec<Vec<i16>> {
         let mut segments = Vec::new();
         for &sample in samples {
-            self.frame.push(sample);
-            if self.frame.len() == FRAME {
-                if let Some(segment) = self.end_frame() {
+            self.buffer.push(sample);
+            if let Some(is_speech) = self.voice.push(sample) {
+                if let Some(segment) = self.end_frame(is_speech) {
                     segments.push(segment);
                 }
             }
@@ -79,37 +55,14 @@ impl Segmenter {
 
     /// Flushes the rest at the end of the recording.
     pub fn finish(&mut self) -> Option<Vec<i16>> {
-        self.buffer.append(&mut self.frame);
         self.take()
     }
 
-    fn end_frame(&mut self) -> Option<Vec<i16>> {
-        let energy: f64 = self
-            .frame
-            .iter()
-            .map(|&s| f64::from(s) * f64::from(s))
-            .sum();
-        let rms = (energy / self.frame.len() as f64).sqrt() as f32;
-        let calibrating = self.calibration_frames < CALIBRATION_FRAMES;
-        if calibrating {
-            self.calibration_frames += 1;
-            self.calibration_sum += rms;
-            if self.calibration_frames == CALIBRATION_FRAMES {
-                let measured = self.calibration_sum / CALIBRATION_FRAMES as f32;
-                self.noise_floor = measured.min(MAX_CALIBRATED_FLOOR);
-            }
-        }
-        let is_speech = !calibrating && rms > (self.noise_floor * 3.0).max(MIN_THRESHOLD);
-        self.buffer.append(&mut self.frame);
+    fn end_frame(&mut self, is_speech: bool) -> Option<Vec<i16>> {
         if is_speech {
             self.speech_ms += FRAME_MS;
             self.silence_ms = 0;
         } else {
-            if !calibrating {
-                // Follows the room quickly when it gets quieter, slowly when it gets louder.
-                let rate = if rms < self.noise_floor { 0.1 } else { 0.01 };
-                self.noise_floor += (rms - self.noise_floor) * rate;
-            }
             self.silence_ms += FRAME_MS;
         }
 

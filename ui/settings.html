@@ -88,6 +88,14 @@
         <span class="row-label"><span data-i18n="typing.live"></span><small data-i18n="typing.liveHint"></small></span>
         <input type="checkbox" id="liveTyping" class="switch" role="switch">
       </label>
+      <div class="row">
+        <label class="row-label" for="liveMode"><span data-i18n="typing.liveMode"></span><small id="liveMode-hint" class="swap"></small></label>
+        <span class="select"><select id="liveMode" aria-describedby="liveMode-hint">
+            <option value="words" data-i18n="typing.liveMode.words"></option>
+            <option value="sentences" data-i18n="typing.liveMode.sentences"></option>
+          </select>
+        </span>
+      </div>
       <label class="row">
         <span class="row-label"><span data-i18n="typing.pressEnter"></span><small data-i18n="typing.pressEnterHint"></small></span>
         <input type="checkbox" id="pressEnter" class="switch" role="switch">

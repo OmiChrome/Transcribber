@@ -3,6 +3,7 @@
 
 pub mod claude;
 pub mod codex;
+mod voice_activity;
 
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
@@ -85,7 +86,7 @@ mod live_tests {
     #[ignore]
     fn live_claude_transcribes_the_sample() {
         let events = run_route(|audio, events| {
-            tauri::async_runtime::spawn(claude::run(audio, events, "en".to_owned()))
+            tauri::async_runtime::spawn(claude::run(audio, events, "en".to_owned(), false))
         });
         let text = final_text(&events);
         println!("claude: {text}");

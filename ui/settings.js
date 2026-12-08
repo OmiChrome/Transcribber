@@ -27,6 +27,13 @@ const MODIFIER_KEYS = new Set(["Control", "Shift", "Alt", "Meta", "AltGraph", "O
 const ROUTES = ["claude", "codex"];
 // The dictation-language hint depends on the route: only Claude Code uses the setting.
 const LANGUAGE_HINTS = { claude: "dictationLanguage.hint", codex: "dictationLanguage.hintCodex" };
+// How live typing goes (settings field liveMode): word by word with the sentence fixed afterwards,
+// or each sentence once it is done. Only Claude Code types live, and only with live typing on.
+const LIVE_MODES = ["words", "sentences"];
+const LIVE_MODE_HINTS = {
+  words: "typing.liveModeHint.words", sentences: "typing.liveModeHint.sentences",
+  off: "typing.liveModeOff", codex: "typing.liveModeCodex",
+};
 const ROUTE_TEXT = {
   claude: { name: "route.claude.name", kind: "route.claude.kind" },
   codex: { name: "route.codex.name", kind: "route.codex.kind" },
@@ -248,6 +255,7 @@ function render() {
   byId("language").value = settings.language;
   byId("appLanguage").value = settings.appLanguage;
   byId("liveTyping").checked = settings.liveTyping;
+  renderLiveMode();
   byId("pressEnter").checked = settings.pressEnter;
   byId("copyToClipboard").checked = settings.copyToClipboard;
   byId("autostart").checked = settings.autostart;
@@ -281,11 +289,33 @@ function renderRouteText(route) {
   byId("route-name").textContent = t(ROUTE_TEXT[route].name);
   byId("route-kind").textContent = t(ROUTE_TEXT[route].kind);
   byId("language-hint").textContent = t(LANGUAGE_HINTS[route]);
+  renderLiveModeHint();
   const auth = byId("route-auth");
   const status = authState[route];
   // Signed in is one neutral word; only a state that needs action is coloured (spec D2).
   auth.textContent = status ? status.detail : t("auth.checking");
   auth.dataset.state = status ? (status.ok ? "ok" : "error") : "loading";
+}
+
+/** The live typing mode: inactive while live typing is off or the route is Codex; its hint says
+    why, or what the chosen mode does. During a route change the hint changes with the route text. */
+function renderLiveMode() {
+  const select = byId("liveMode");
+  select.value = liveMode();
+  select.disabled = !settings.liveTyping || settings.provider !== "claude";
+  if (!swapTimer) renderLiveModeHint();
+}
+
+/** The saved mode; anything else reads as the first (the Rust side stores only these two). */
+function liveMode() {
+  return LIVE_MODES.includes(settings.liveMode) ? settings.liveMode : LIVE_MODES[0];
+}
+
+function renderLiveModeHint() {
+  let state = liveMode();
+  if (settings.provider !== "claude") state = "codex";
+  else if (!settings.liveTyping) state = "off";
+  byId("liveMode-hint").textContent = t(LIVE_MODE_HINTS[state]);
 }
 
 /** A route change by the user: the old text blurs out, the new one sharpens in row by row. Without
@@ -615,6 +645,7 @@ for (const { field, select } of MICROPHONES) {
 byId("language").addEventListener("change", (event) => update({ language: event.target.value }));
 byId("appLanguage").addEventListener("change", (event) => update({ appLanguage: event.target.value }));
 byId("liveTyping").addEventListener("change", (event) => update({ liveTyping: event.target.checked }));
+byId("liveMode").addEventListener("change", (event) => update({ liveMode: event.target.value }));
 byId("pressEnter").addEventListener("change", (event) => update({ pressEnter: event.target.checked }));
 byId("copyToClipboard").addEventListener("change", (event) => update({ copyToClipboard: event.target.checked }));
 byId("autostart").addEventListener("change", (event) => update({ autostart: event.target.checked }));

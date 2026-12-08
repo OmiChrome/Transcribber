@@ -4,7 +4,8 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::Value;
 use tauri_plugin_global_shortcut::Shortcut;
 
 use crate::i18n::{self, Language};
@@ -29,6 +30,29 @@ impl Provider {
     }
 }
 
+/// How live typing works on the Claude route.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LiveMode {
+    /// Words are typed as they are recognised; a sentence is corrected once its final arrives.
+    #[default]
+    Words,
+    /// Each sentence is typed once, in one piece, when its final arrives.
+    Sentences,
+}
+
+/// A missing, unknown or malformed value falls back to `Words` instead of making the whole
+/// settings file unreadable.
+impl<'de> Deserialize<'de> for LiveMode {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = Value::deserialize(deserializer)?;
+        Ok(match value.as_str() {
+            Some("sentences") => LiveMode::Sentences,
+            _ => LiveMode::Words,
+        })
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
@@ -50,6 +74,8 @@ pub struct Settings {
     pub app_language: Language,
     /// Type each final sentence while recording instead of everything on stop.
     pub live_typing: bool,
+    /// How live typing works on the Claude route; Codex always types whole finals.
+    pub live_mode: LiveMode,
     /// Press Enter after the last text has been typed.
     pub press_enter: bool,
     /// Put the whole text of a dictation into the clipboard once, after typing and Enter. Typing
@@ -70,6 +96,7 @@ impl Default for Settings {
             language: "de".to_owned(),
             app_language: Language::system(),
             live_typing: true,
+            live_mode: LiveMode::Words,
             press_enter: false,
             copy_to_clipboard: false,
             autostart: true,
@@ -272,6 +299,7 @@ mod tests {
             language: "en".to_owned(),
             app_language: Language::De,
             live_typing: false,
+            live_mode: LiveMode::Words,
             press_enter: true,
             copy_to_clipboard: true,
             autostart: false,
@@ -323,6 +351,7 @@ mod tests {
                 language: "en".to_owned(),
                 app_language: Language::system(),
                 live_typing: false,
+                live_mode: LiveMode::Words,
                 press_enter: true,
                 copy_to_clipboard: false,
                 autostart: false,
@@ -385,6 +414,7 @@ mod tests {
                 language: "en".to_owned(),
                 app_language: Language::De,
                 live_typing: false,
+                live_mode: LiveMode::Words,
                 press_enter: true,
                 copy_to_clipboard: false,
                 autostart: false,
@@ -447,6 +477,7 @@ mod tests {
                 language: "en".to_owned(),
                 app_language: Language::De,
                 live_typing: false,
+                live_mode: LiveMode::Words,
                 press_enter: true,
                 copy_to_clipboard: true,
                 autostart: false,
@@ -599,5 +630,79 @@ mod tests {
             None,
             "no second microphone chosen: the Windows default"
         );
+    }
+
+    // N1 (2026-12-08): the live mode of the Claude route.
+
+    /// A file written before the live mode existed keeps every value and types word by word.
+    #[test]
+    fn file_without_live_mode_loads_words_and_keeps_its_values() {
+        let dir = temp_dir("nolivemode");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            file_path(&dir),
+            r#"{"provider":"codex","microphone":"Mikrofon (USB)","hotkey":"Pause","secondHotkey":"F9","language":"en","appLanguage":"de","liveTyping":false,"pressEnter":true,"copyToClipboard":true,"autostart":false}"#,
+        )
+        .unwrap();
+        let loaded = load(&dir);
+        assert_eq!(loaded.live_mode, LiveMode::Words, "the default is words");
+        assert_eq!(
+            loaded,
+            Settings {
+                provider: Provider::Codex,
+                microphone: Some("Mikrofon (USB)".to_owned()),
+                hotkey: "Pause".to_owned(),
+                second_hotkey: "F9".to_owned(),
+                second_microphone: None,
+                language: "en".to_owned(),
+                app_language: Language::De,
+                live_typing: false,
+                live_mode: LiveMode::Words,
+                press_enter: true,
+                copy_to_clipboard: true,
+                autostart: false,
+            }
+        );
+        assert_eq!(Settings::default().live_mode, LiveMode::Words);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn live_mode_is_stored_in_camel_case_and_survives_save_and_load() {
+        let dir = temp_dir("livemode");
+        let settings = Settings {
+            live_mode: LiveMode::Sentences,
+            ..Settings::default()
+        };
+        save(&dir, &settings).unwrap();
+        let text = fs::read_to_string(file_path(&dir)).unwrap();
+        assert!(text.contains(r#""liveMode": "sentences""#), "{text}");
+        assert_eq!(load(&dir).live_mode, LiveMode::Sentences);
+        let words = Settings::default();
+        save(&dir, &words).unwrap();
+        let text = fs::read_to_string(file_path(&dir)).unwrap();
+        assert!(text.contains(r#""liveMode": "words""#), "{text}");
+        assert_eq!(load(&dir).live_mode, LiveMode::Words);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// An unknown or malformed value falls back to words, as an unknown app language falls back
+    /// to the system language, and keeps every other value.
+    #[test]
+    fn unknown_live_mode_falls_back_to_words_and_keeps_the_rest() {
+        let dir = temp_dir("badlivemode");
+        fs::create_dir_all(&dir).unwrap();
+        for value in [r#""letters""#, "42", "null"] {
+            fs::write(
+                file_path(&dir),
+                format!(r#"{{"liveMode":{value},"provider":"codex","hotkey":"F9"}}"#),
+            )
+            .unwrap();
+            let loaded = load(&dir);
+            assert_eq!(loaded.live_mode, LiveMode::Words, "{value}");
+            assert_eq!(loaded.provider, Provider::Codex, "{value}");
+            assert_eq!(loaded.hotkey, "F9", "{value}");
+        }
+        let _ = fs::remove_dir_all(&dir);
     }
 }

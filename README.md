@@ -10,7 +10,7 @@ Transcribber has no speech recognition of its own. It sends your voice to one of
 
 | Route | How the text arrives | Sign-in it borrows |
 | --- | --- | --- |
-| Claude Code ("Live") | Words appear in the pill while you speak and are typed word by word. When you stop, Claude may rework the text, and Transcribber corrects what it typed with Backspace. | Claude Code, signed in with a Claude.ai account |
+| Claude Code ("Live") | Words appear in the pill while you speak and are typed word by word. About a second after each sentence ends, Claude reworks that sentence and Transcribber corrects it with Backspace while you keep talking. Or choose "Sentence by sentence": each sentence is typed once, in one piece, when Claude has finished it. | Claude Code, signed in with a Claude.ai account |
 | Codex ("After each pause") | Your speech is cut at pauses (about 0.7 seconds of silence, at the latest every 25 seconds). Each section is typed once Codex has recognised it and is never changed afterwards. | Codex CLI, signed in with ChatGPT |
 
 The app speaks English or German. It starts in German if Windows is in German, otherwise in English, and you can switch it under "App language"; the change applies at once. For the Claude route you choose the dictation language: German (the default), English, French, Spanish, Italian, Dutch, Polish, Portuguese or Turkish. The Codex route detects the language by itself.
@@ -82,17 +82,23 @@ Text only goes into the window that was active when you pressed the shortcut. If
 
 ### Typing while you speak
 
-On the Claude route with "Type while speaking" on, each word is typed as soon as Claude recognises it. In tests with synthetic speech, Claude recognised a word a median of 0.7 seconds after it was spoken. If Claude changes a word while you are still speaking, it is corrected the same way as described next; in those tests that never happened. When you stop, Claude sends its final version of the whole dictation, which can differ from what was typed: joined words split up, a misheard word fixed, numbers written differently, a phrase you corrected yourself dropped. Transcribber then deletes back with Backspace to the first character that differs and types the rest, so the window holds exactly Claude's final text before Enter is pressed and the text is copied. In those tests the final version changed nothing in plain dictation, but in texts with technical terms, numbers or self-corrections it reached 30 to 60 words back, so a long correction right after you stop is normal.
+On the Claude route with "Type while speaking" on, Transcribber gives each sentence its own connection to Claude. When you pause after a sentence (from about 0.3 seconds), it waits up to a second for Claude to mark the sentence end with a full stop, question mark or exclamation mark, and then asks Claude for its final version of that sentence while you go on talking. Claude's final version can differ from the first guess: joined words split up, a misheard word fixed, numbers written differently, a phrase you corrected yourself dropped. In tests with synthetic speech, a sentence's final version arrived about a second after the sentence ended (median 1.0 seconds). The setting "Type" chooses what happens until then:
+
+- "Word by word" (the default): each word is typed as soon as Claude recognises it, a median of 0.7 seconds after it was spoken in those tests. When the sentence's final version arrives, Transcribber deletes back with Backspace to the first character that differs and types the rest of that sentence. Only the last sentence is corrected, so at most a sentence is retyped, and when you stop, little or nothing is left to correct.
+- "Sentence by sentence": nothing is typed while a sentence is still open; each sentence is typed once, in one piece, when its final version arrives. No Backspace is sent.
+
+At the end the window holds exactly Claude's final sentences, before Enter is pressed and the text is copied. Because Claude sees one sentence at a time, it cannot fix something across a sentence border. Speech without any pause of 0.3 seconds stays one sentence until the next pause or the stop, and a hesitation pause that Claude marks with a full stop starts a new sentence.
 
 Backspace waits while Ctrl, Alt, Shift or Win is held, because Ctrl+Backspace would delete whole words. If such a key stays pressed, the correction is not typed and the pill says so; correct the text yourself then. Backspace only goes to the window you started in, and only as often as the changed part of this dictation's own text needs. It is sent at the cursor, so leave the cursor where it is until the pill says "Done".
 
-On the Codex route each section is typed once it is recognised and is never corrected. With "Type while speaking" off, both routes type everything once, when you stop.
+On the Codex route each section is typed once it is recognised and is never corrected; "Type" does not apply there. With "Type while speaking" off, both routes type everything once, when you stop; on the Claude route Claude then reworks the whole dictation at once, with the full context.
 
 ### Switches
 
 | Switch | What it does |
 | --- | --- |
-| "Type while speaking" ("Beim Sprechen tippen") | On by default. Claude route: each word is typed as it is recognised and corrected when you stop. Codex route: each section is typed once it is recognised. Off: everything is typed once, when you stop. |
+| "Type while speaking" ("Beim Sprechen tippen") | On by default. Claude route: typed sentence by sentence while you speak, as "Type" says. Codex route: each section is typed once it is recognised. Off: everything is typed once, when you stop. |
+| "Type" ("Tippen") | Claude route with "Type while speaking" on. "Word by word" ("Wort für Wort", the default): words are typed as they are recognised and each sentence is corrected once Claude has finished it. "Sentence by sentence" ("Satz für Satz"): each sentence is typed once, when it is finished. Inactive otherwise. |
 | "Press Enter when done" ("Zum Schluss Enter drücken") | Presses Enter after the text, which sends a chat message or runs a terminal command. Off by default. If you are in another window then, it waits for you to come back like the typing does; if you don't, Enter is not pressed and the pill says so. |
 | "Copy to clipboard" ("In die Zwischenablage kopieren") | Off by default. On: when a dictation ends, after the typing and the Enter, the whole recognised text is also put into the clipboard once, including text that could not be typed. The text is still typed, never pasted. Windows may keep the copied text in its clipboard history (Win+V). If another app holds the clipboard, the pill says the text was not copied. |
 | "Start with Windows" ("Mit Windows starten") | Starts Transcribber when you sign in to Windows. On by default. |
@@ -118,7 +124,8 @@ Both routes use the endpoints that Claude Code and the Codex CLI use internally 
 - The pill stays on top of every app window, including other always-on-top windows. Windows still keeps the Start menu, search, the notification centre and games in exclusive fullscreen above it.
 - Corrections count characters, not what you see. Some editors delete an emoji with a skin tone or a flag with a single Backspace, which can then delete a little too much.
 - If you click somewhere else in the same window while a correction is being typed, the Backspaces go where the cursor now is. Wait until the pill says "Done".
-- How much Claude reworks real speech has not been measured; the numbers above come from synthetic speech ([research note](docs/research/2026-12-05-claude-live-transcript.md)).
+- How much Claude reworks real speech has not been measured; the numbers above come from synthetic speech ([research note](docs/research/2026-12-05-claude-live-transcript.md), [one connection per sentence](docs/research/2026-12-08-claude-sentence-streams.md)). With a microphone, room noise and real hesitations, the pauses may be found differently.
+- On the Claude route with "Type while speaking" on, each sentence is a connection of its own, and up to a second of audio after a pause is sent twice while Transcribber waits for the sentence end. Whether the service limits many short connections is not known.
 
 ## Uninstall
 
@@ -180,7 +187,8 @@ gh attestation verify Transcribber_<version>_x64-setup.exe --repo maystudios/Tra
 | `src-tauri/src/session.rs` | one dictation from start to finish: live typing and corrections, Enter, clipboard, updates for the pill |
 | `src-tauri/src/diff.rs` | the Backspaces and text that turn what was typed into what Claude now says |
 | `src-tauri/src/audio.rs` | microphone capture, converted to 16 kHz mono |
-| `src-tauri/src/providers/claude.rs` | Claude voice stream client |
+| `src-tauri/src/providers/claude/` | Claude voice stream client (`socket.rs`); one stream per sentence while typing live: the cut rule (`cut.rs`), the warm spare and the stream lifecycle (`streams.rs`), sentence finals in order and trimmed (`segments.rs`, `sentences.rs`) |
+| `src-tauri/src/providers/voice_activity.rs` | speech or silence per 20 ms, used by both routes to find pauses |
 | `src-tauri/src/providers/codex.rs` | cuts speech at pauses and sends each section to Codex in order |
 | `src-tauri/src/inject.rs` | types text, presses Backspace and Enter through Windows input |
 | `src-tauri/src/clipboard.rs` | puts the whole text into the clipboard when "Copy to clipboard" is on |

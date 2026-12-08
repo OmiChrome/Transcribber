@@ -15,7 +15,7 @@ use crate::i18n;
 use crate::inject::{self, Keyboard, SendInputKeyboard, Stop, WindowId};
 use crate::overlay::{self, View};
 use crate::providers::{claude, codex, Event};
-use crate::settings::{Hotkey, Provider, Settings};
+use crate::settings::{Hotkey, LiveMode, Provider, Settings};
 use crate::tray;
 use crate::{lock, AppState};
 
@@ -186,13 +186,21 @@ fn start(app: AppHandle, target: Option<WindowId>, key: Hotkey) {
 
     match provider {
         Provider::Claude => {
-            tauri::async_runtime::spawn(claude::run(audio_rx, event_tx, settings.language.clone()));
+            // With live typing on, one stream per sentence; off, one stream typed at the stop.
+            tauri::async_runtime::spawn(claude::run(
+                audio_rx,
+                event_tx,
+                settings.language.clone(),
+                settings.live_typing,
+            ));
         }
         Provider::Codex => {
             tauri::async_runtime::spawn(codex::run(audio_rx, event_tx));
         }
     }
-    let output = Output::new(target, dry_run, settings.live_typing).on_route(provider);
+    let output = Output::new(target, dry_run, settings.live_typing)
+        .on_route(provider)
+        .in_mode(settings.live_mode);
     tauri::async_runtime::spawn(consume(app.clone(), session, event_rx, settings, output));
 }
 
@@ -340,6 +348,13 @@ impl Output {
     /// are (whole finals, or everything at the end).
     fn on_route(mut self, provider: Provider) -> Self {
         self.words = self.live && provider == Provider::Claude;
+        self
+    }
+
+    /// The sentences mode types each final in one piece, as the Codex route does, instead of word
+    /// by word.
+    fn in_mode(mut self, mode: LiveMode) -> Self {
+        self.words &= mode == LiveMode::Words;
         self
     }
 
@@ -1047,7 +1062,11 @@ mod tests {
     }
     // Part B (2026-12-05): word-by-word live typing on the Claude route, corrected with Backspace.
 
-    use crate::providers::claude::Utterance;
+    use crate::providers::claude;
+    use crate::providers::claude::segments::{Segments, StreamId};
+    use crate::providers::claude::streams::{
+        self, StreamEvent, StreamEvents, StreamInput, Transport,
+    };
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         INPUT, KEYEVENTF_UNICODE, VK_BACK, VK_RETURN,
     };
@@ -1246,6 +1265,18 @@ mod tests {
         ),
     ];
 
+    /// The events one stored server text frame of stream `id` gives, as the dictation handles it.
+    fn server_text(segments: &mut Segments, id: StreamId, raw: &str) -> Vec<Event> {
+        match claude::stream_event(raw) {
+            Some(StreamEvent::Text { text, is_final }) => segments.text(id, text, is_final),
+            Some(StreamEvent::Endpoint) => {
+                segments.endpoint(id);
+                Vec::new()
+            }
+            _ => Vec::new(),
+        }
+    }
+
     /// What a replay saw.
     struct Replay {
         /// The window text and the Backspaces sent when the client sent CloseStream.
@@ -1266,7 +1297,8 @@ mod tests {
         keyboard: &FakeKeyboard,
         log: &Log,
     ) -> Replay {
-        let mut utterance = Utterance::default();
+        let mut segments = Segments::default();
+        segments.begin(0);
         let mut at_stop = None;
         let mut last_interim = String::new();
         let mut last_interim_before_stop = String::new();
@@ -1283,7 +1315,7 @@ mod tests {
             if message["type"] == "TranscriptText" {
                 final_text = message["data"].as_str().unwrap().to_owned();
             }
-            if let Some(event) = utterance.server_text(raw) {
+            for event in server_text(&mut segments, 0, raw) {
                 if let Event::Interim(text) = &event {
                     last_interim.clone_from(text);
                 }
@@ -1298,7 +1330,7 @@ mod tests {
                 );
             }
         }
-        if let Some(event) = utterance.endpoint() {
+        for event in segments.end_all() {
             take(out, event);
         }
         finish_with(out, &Settings::default(), log, TARGET_GRACE);
@@ -1673,5 +1705,338 @@ mod tests {
         assert_eq!(keyboard.text(), "Führ den Test.");
         assert_eq!(out.typed, keyboard.text());
         drop(events_tx);
+    }
+
+    // N1 (2026-12-08): one stream per sentence on the Claude route, replayed from the S2 logs.
+
+    /// Stored tee runs of the S2 probe (synthetic speech, invented text), the Backspaces the S2
+    /// report counts for each in the word-by-word mode, and S2's segment finals (trimmed).
+    const SEGMENT_RUNS: [(&str, &str, usize, &[&str]); 2] = [
+        (
+            "de11_dictation_agent",
+            include_str!("../tests/fixtures/claude-segments/de11_dictation_agent.jsonl"),
+            99,
+            &[
+                "Also, ich möchte, dass du dir quasi die Einstellungsseite nochmal anschaust, weil da halt der Speichernknopf manchmal nicht reagiert, und zwar vor allem dann, wenn man vorher die Sprache umgestellt hat.",
+                "Schau dir bitte zuerst an, wo der Zustand gespeichert wird, also sozusagen die Stelle, an der das Formular seine Werte hält.",
+                "Ich glaube, da wird irgendwas doppelt gesetzt, aber sicher bin ich mir halt nicht.",
+                "Wenn du die Ursache gefunden hast, dann schreib erstmal einen Test, der rot ist, und dann machst du ihn grün, und bitte nicht einfach irgendwo eine Verzögerung einbauen, das ist quasi keine Lösung.",
+                "Und dann, also wenn das läuft.",
+                "Prüf bitte noch, ob das Fenster beim Schließen die Werte behält, weil das hatten wir sozusagen schon mal kaputt.",
+                "Kannst du mir am Ende kurz sagen, welche Dateien du geändert hast?",
+                "Und halt keine neuen Abhängigkeiten, das ist mir wichtig.",
+            ],
+        ),
+        (
+            "de12_dictation_note",
+            include_str!("../tests/fixtures/claude-segments/de12_dictation_note.jsonl"),
+            0,
+            &[
+                "Also, kurze Info zum Umzug der Abteilung, das wird jetzt doch erst im Frühjahr passieren, weil die neuen Räume halt noch nicht fertig sind und der Boden quasi nochmal gemacht werden muss.",
+                "Wir müssen bis Ende des Monats wissen, wer welche Möbel mitnehmen will, und zwar am besten in einer einfachen Liste.",
+                "Die Liste liegt sozusagen schon im gemeinsamen Ordner, ihr müsst halt nur eure Namen und die Sachen eintragen.",
+                "Ach so, und die Drucker bleiben hier, die werden nicht mitgenommen.",
+                "Wer braucht eigentlich noch einen zweiten Bildschirm?",
+                "Wenn jemand Fragen hat, dann einfach bei mir melden oder halt direkt bei der Hausverwaltung anrufen, die wissen da quasi besser Bescheid als ich, weil die das ja auch planen.",
+                "Ich schreibe nächste Woche nochmal eine Erinnerung, und dann sehen wir weiter.",
+            ],
+        ),
+    ];
+
+    /// Feeds a stored per-sentence run through the segment joining and the session's live path,
+    /// checking after every event that the window holds exactly what the session counts as typed,
+    /// and with `finals_only` that it holds exactly the finals so far (each sentence typed at its
+    /// final, nothing of the next one before). Ends the dictation as `consume` does; returns the
+    /// finals the session was given.
+    fn replay_segments(
+        name: &str,
+        run: &str,
+        out: &mut Output,
+        keyboard: &FakeKeyboard,
+        log: &Log,
+        finals_only: bool,
+    ) -> Vec<String> {
+        let mut segments = Segments::default();
+        let mut current: StreamId = 0;
+        let mut finals = Vec::new();
+        let mut pass_on = |out: &mut Output, events: Vec<Event>| {
+            for event in events {
+                if let Event::Final(text) = &event {
+                    finals.push(text.clone());
+                }
+                let is_final = matches!(event, Event::Final(_));
+                take(out, event);
+                assert_eq!(
+                    keyboard.text(),
+                    out.typed,
+                    "{name}: window and typed text differ"
+                );
+                if finals_only {
+                    let so_far: Vec<&str> = finals.iter().map(String::as_str).collect();
+                    assert_eq!(
+                        keyboard.text(),
+                        joined(&so_far),
+                        "{name}: after {} final(s) and a {} event the window holds exactly the finals so far",
+                        so_far.len(),
+                        if is_final { "final" } else { "non-final" }
+                    );
+                }
+            }
+        };
+        pass_on(out, segments.begin(current));
+        for line in run.lines() {
+            let entry: serde_json::Value = serde_json::from_str(line).unwrap();
+            let stream = || entry["stream"].as_u64().unwrap() as StreamId;
+            if let Some(spare) = entry["spare"].as_u64() {
+                segments.watch(spare as StreamId);
+            } else if let Some(discarded) = entry["discard"].as_u64() {
+                segments.forget(discarded as StreamId);
+            } else if let Some(raw) = entry["raw"].as_str() {
+                let events = server_text(&mut segments, stream(), raw);
+                pass_on(out, events);
+            } else if entry["closed"] == true {
+                let events = segments.end(stream());
+                pass_on(out, events);
+            } else if let Some(cut) = entry.get("cut") {
+                let from = cut["from"].as_u64().unwrap() as StreamId;
+                current = cut["to"].as_u64().unwrap() as StreamId;
+                segments.cut(from, cut["tee"] == true);
+                let events = segments.begin(current);
+                pass_on(out, events);
+            } else if entry["stop"] == true {
+                segments.cut(current, false);
+            }
+        }
+        pass_on(out, segments.end_all());
+        finish_with(out, &Settings::default(), log, TARGET_GRACE);
+        assert_eq!(
+            keyboard.text(),
+            out.typed,
+            "{name}: window and typed text differ at the end"
+        );
+        finals
+    }
+
+    fn joined(pieces: &[&str]) -> String {
+        pieces.iter().fold(String::new(), |mut text, piece| {
+            text.push_str(&join_piece(&text, piece));
+            text
+        })
+    }
+
+    #[test]
+    fn stored_sentence_streams_are_typed_word_by_word_and_each_sentence_corrected_once() {
+        for (name, run, s2_backspaces, s2_finals) in SEGMENT_RUNS {
+            let log = Log::default();
+            let keyboard = FakeKeyboard::new(&log);
+            let mut out = output(&keyboard, true, Provider::Claude, false).in_mode(LiveMode::Words);
+            let finals = replay_segments(name, run, &mut out, &keyboard, &log, false);
+            assert_eq!(
+                finals, s2_finals,
+                "{name}: the trimmed segment finals, in order"
+            );
+            assert_eq!(
+                keyboard.text(),
+                joined(s2_finals),
+                "{name}: the window ends on the joined segment finals"
+            );
+            assert_eq!(
+                keyboard.backspaces(),
+                s2_backspaces,
+                "{name}: Backspaces as counted in S2"
+            );
+        }
+    }
+
+    #[test]
+    fn stored_sentence_streams_in_the_sentences_mode_type_each_final_once_without_backspace() {
+        for (name, run, _, s2_finals) in SEGMENT_RUNS {
+            let log = Log::default();
+            let keyboard = FakeKeyboard::new(&log);
+            let mut out =
+                output(&keyboard, true, Provider::Claude, false).in_mode(LiveMode::Sentences);
+            let finals = replay_segments(name, run, &mut out, &keyboard, &log, true);
+            assert_eq!(finals, s2_finals, "{name}: every segment final, in order");
+            assert_eq!(keyboard.backspaces(), 0, "{name}: no Backspace");
+            let entries = entries(&log);
+            assert!(
+                entries.iter().all(|entry| entry.starts_with("type ")),
+                "{name}: only typing: {entries:?}"
+            );
+            // Typing goes out in batches of 32 characters; together the batches are the finals,
+            // each once and in order.
+            let typed: String = entries
+                .iter()
+                .map(|entry| &entry["type ".len()..])
+                .collect();
+            assert_eq!(typed, joined(s2_finals), "{name}");
+            assert_eq!(keyboard.text(), joined(s2_finals), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_sentences_mode_types_no_interim() {
+        let log = Log::default();
+        let keyboard = FakeKeyboard::new(&log);
+        let mut out = output(&keyboard, true, Provider::Claude, false).in_mode(LiveMode::Sentences);
+        interim(&mut out, "Hallo");
+        interim(&mut out, "Hallo Welt");
+        assert!(
+            entries(&log).is_empty(),
+            "an interim was typed: {:?}",
+            entries(&log)
+        );
+        assert_eq!(
+            out.interim, "Hallo Welt",
+            "the overlay still shows the interim"
+        );
+        take(&mut out, Event::Final("Hallo Welt.".to_owned()));
+        assert_eq!(entries(&log), ["type Hallo Welt."]);
+    }
+
+    // N1 (2026-12-08): live check of the per-sentence streams (AC-08), synthetic speech only.
+
+    /// A transport that passes everything through to the real one and records it with times.
+    struct Recording<T> {
+        inner: T,
+        log: Arc<Mutex<Vec<serde_json::Value>>>,
+        start: Instant,
+    }
+
+    fn ms_since(start: Instant) -> f64 {
+        let now = Instant::now();
+        let ms = if now >= start {
+            now.duration_since(start).as_secs_f64()
+        } else {
+            -start.duration_since(now).as_secs_f64()
+        };
+        (ms * 10_000.0).round() / 10.0
+    }
+
+    impl<T: Transport> Transport for Recording<T> {
+        fn open(
+            &self,
+            id: StreamId,
+            mut input: UnboundedReceiver<StreamInput>,
+            events: StreamEvents,
+        ) {
+            let (start, log) = (self.start, Arc::clone(&self.log));
+            let record = move |kind: &str, data: serde_json::Value| {
+                log.lock().unwrap().push(serde_json::json!({
+                    "t_ms": ms_since(start), "stream": id, "kind": kind, "data": data
+                }));
+            };
+            record("open", serde_json::Value::Null);
+            let (input_tx, input_rx) = mpsc::unbounded_channel();
+            let (events_tx, mut events_rx) = mpsc::unbounded_channel();
+            self.inner.open(id, input_rx, events_tx);
+            let record_input = record.clone();
+            tauri::async_runtime::spawn(async move {
+                let mut chunks = 0;
+                while let Some(next) = input.recv().await {
+                    match &next {
+                        StreamInput::Audio(_) => {
+                            chunks += 1;
+                            if chunks == 1 {
+                                record_input("first_audio", serde_json::Value::Null);
+                            }
+                        }
+                        StreamInput::Finish => record_input("finish", chunks.into()),
+                    }
+                    let _ = input_tx.send(next);
+                }
+                record_input("dropped", chunks.into());
+            });
+            tauri::async_runtime::spawn(async move {
+                while let Some((id, event)) = events_rx.recv().await {
+                    record("event", serde_json::Value::String(format!("{event:?}")));
+                    let _ = events.send((id, event));
+                }
+            });
+        }
+    }
+
+    fn wav_samples(path: &str) -> Vec<i16> {
+        let bytes = std::fs::read(path).expect("wav not readable");
+        let data = bytes
+            .windows(4)
+            .position(|w| w == b"data")
+            .expect("no data chunk")
+            + 8;
+        let (pairs, _) = bytes[data..].as_chunks::<2>();
+        pairs.iter().map(|&pair| i16::from_le_bytes(pair)).collect()
+    }
+
+    /// Streams a 16 kHz mono WAV at real-time pace in 10 ms chunks through the real Claude streams
+    /// (one per sentence) and the session's word-by-word path with the fake keyboard, and writes
+    /// every stream and session event with its time to a JSONL file.
+    /// Run with: TRANSCRIBBER_TEST_WAV=<wav> TRANSCRIBBER_LIVE_LOG=<jsonl>
+    /// cargo test -- --ignored live_claude_sentence_streams
+    #[test]
+    #[ignore]
+    fn live_claude_sentence_streams() {
+        let wav = std::env::var("TRANSCRIBBER_TEST_WAV").expect("TRANSCRIBBER_TEST_WAV not set");
+        let path = std::env::var("TRANSCRIBBER_LIVE_LOG").expect("TRANSCRIBBER_LIVE_LOG not set");
+        let samples = wav_samples(&wav);
+        let log = Log::default();
+        let keyboard = FakeKeyboard::new(&log);
+        let mut out = output(&keyboard, true, Provider::Claude, false).in_mode(LiveMode::Words);
+        let records = Arc::new(Mutex::new(Vec::new()));
+        let transport = claude::VoiceSocket::new("de".to_owned()).expect("Claude login");
+        let start = Instant::now() + Duration::from_millis(1_000);
+        let recording = Recording {
+            inner: transport,
+            log: Arc::clone(&records),
+            start,
+        };
+        let session_records = Arc::clone(&records);
+        let session = |out: &Output, event: &Event| {
+            let (kind, text) = match event {
+                Event::Interim(text) => ("interim", text),
+                Event::Final(text) => ("final", text),
+                Event::Error(text) => ("error", text),
+            };
+            session_records.lock().unwrap().push(serde_json::json!({
+                "t_ms": ms_since(start), "kind": kind, "text": text, "typed": out.typed
+            }));
+        };
+        tauri::async_runtime::block_on(async {
+            let (audio_tx, audio_rx) = mpsc::unbounded_channel();
+            let (event_tx, mut events) = mpsc::unbounded_channel();
+            let dictation =
+                tauri::async_runtime::spawn(streams::run(recording, audio_rx, event_tx, true));
+            // The streams connect during the first second, as the app's do while the overlay opens.
+            let start = tokio::time::Instant::from_std(start);
+            for (index, chunk) in samples.chunks(160).enumerate() {
+                tokio::time::sleep_until(start + Duration::from_millis(index as u64 * 10)).await;
+                let _ = audio_tx.send(chunk.to_vec());
+                while let Ok(event) = events.try_recv() {
+                    out.take(event.clone()).await;
+                    session(&out, &event);
+                }
+            }
+            drop(audio_tx);
+            while let Some(event) = events.recv().await {
+                out.take(event.clone()).await;
+                session(&out, &event);
+            }
+            let _ = dictation.await;
+        });
+        finish_with(&mut out, &Settings::default(), &log, TARGET_GRACE);
+        let summary = serde_json::json!({
+            "kind": "summary", "wav": wav, "audio_ms": samples.len() as f64 / 16.0,
+            "window": keyboard.text(), "backspaces": keyboard.backspaces(),
+            "window_equals_typed": keyboard.text() == out.typed, "error": out.error,
+        });
+        let mut lines: Vec<String> = records
+            .lock()
+            .unwrap()
+            .iter()
+            .map(serde_json::Value::to_string)
+            .collect();
+        lines.push(summary.to_string());
+        std::fs::write(&path, lines.join("\n") + "\n").expect("log not written");
+        println!("{summary}");
+        assert!(out.error.is_none(), "the dictation failed: {:?}", out.error);
     }
 }
