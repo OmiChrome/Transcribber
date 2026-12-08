@@ -15,7 +15,7 @@ use crate::i18n;
 use crate::inject::{self, Keyboard, SendInputKeyboard, Stop, WindowId};
 use crate::overlay::{self, View};
 use crate::providers::{claude, codex, Event};
-use crate::settings::{Hotkey, Provider, Settings};
+use crate::settings::{Hotkey, LiveMode, Provider, Settings};
 use crate::{lock, AppState};
 
 /// Characters of committed text the overlay shows.
@@ -183,13 +183,21 @@ fn start(app: AppHandle, target: Option<WindowId>, key: Hotkey) {
 
     match provider {
         Provider::Claude => {
-            tauri::async_runtime::spawn(claude::run(audio_rx, event_tx, settings.language.clone()));
+            // With live typing on, one stream per sentence; off, one stream typed at the stop.
+            tauri::async_runtime::spawn(claude::run(
+                audio_rx,
+                event_tx,
+                settings.language.clone(),
+                settings.live_typing,
+            ));
         }
         Provider::Codex => {
             tauri::async_runtime::spawn(codex::run(audio_rx, event_tx));
         }
     }
-    let output = Output::new(target, dry_run, settings.live_typing).on_route(provider);
+    let output = Output::new(target, dry_run, settings.live_typing)
+        .on_route(provider)
+        .in_mode(settings.live_mode);
     tauri::async_runtime::spawn(consume(app.clone(), session, event_rx, settings, output));
 }
 
@@ -335,6 +343,13 @@ impl Output {
     /// are (whole finals, or everything at the end).
     fn on_route(mut self, provider: Provider) -> Self {
         self.words = self.live && provider == Provider::Claude;
+        self
+    }
+
+    /// The sentences mode types each final in one piece, as the Codex route does, instead of word
+    /// by word.
+    fn in_mode(mut self, mode: LiveMode) -> Self {
+        self.words &= mode == LiveMode::Words;
         self
     }
 
@@ -1041,7 +1056,9 @@ mod tests {
     }
     // Part B (2026-12-05): word-by-word live typing on the Claude route, corrected with Backspace.
 
-    use crate::providers::claude::Utterance;
+    use crate::providers::claude;
+    use crate::providers::claude::segments::{Segments, StreamId};
+    use crate::providers::claude::streams::StreamEvent;
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         INPUT, KEYEVENTF_UNICODE, VK_BACK, VK_RETURN,
     };
@@ -1240,6 +1257,18 @@ mod tests {
         ),
     ];
 
+    /// The events one stored server text frame of stream `id` gives, as the dictation handles it.
+    fn server_text(segments: &mut Segments, id: StreamId, raw: &str) -> Vec<Event> {
+        match claude::stream_event(raw) {
+            Some(StreamEvent::Text { text, is_final }) => segments.text(id, text, is_final),
+            Some(StreamEvent::Endpoint) => {
+                segments.endpoint(id);
+                Vec::new()
+            }
+            _ => Vec::new(),
+        }
+    }
+
     /// What a replay saw.
     struct Replay {
         /// The window text and the Backspaces sent when the client sent CloseStream.
@@ -1260,7 +1289,8 @@ mod tests {
         keyboard: &FakeKeyboard,
         log: &Log,
     ) -> Replay {
-        let mut utterance = Utterance::default();
+        let mut segments = Segments::default();
+        segments.begin(0);
         let mut at_stop = None;
         let mut last_interim = String::new();
         let mut last_interim_before_stop = String::new();
@@ -1277,7 +1307,7 @@ mod tests {
             if message["type"] == "TranscriptText" {
                 final_text = message["data"].as_str().unwrap().to_owned();
             }
-            if let Some(event) = utterance.server_text(raw) {
+            for event in server_text(&mut segments, 0, raw) {
                 if let Event::Interim(text) = &event {
                     last_interim.clone_from(text);
                 }
@@ -1292,7 +1322,7 @@ mod tests {
                 );
             }
         }
-        if let Some(event) = utterance.endpoint() {
+        for event in segments.end_all() {
             take(out, event);
         }
         finish_with(out, &Settings::default(), log, TARGET_GRACE);
