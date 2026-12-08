@@ -215,6 +215,24 @@ Computed from tokens (no varying background):
 | Pill fill #111113 against a white desktop | 18.86 |
 | Pill rim (cream) against a dark desktop #1d1d20 | 14.42 |
 
+## Tray icon
+
+The tray icon shows the dictation state. A co-developer chose on 2026-12-07: three states, ready grey and
+recording red. The building agent chose the rest *(Vorschlag)*: the finishing look (the app icon
+unchanged), the grey #8a8990, and showing the opening microphone as recording. All three are painted from the app icon (`src-tauri/icons/icon.ico`: tile #161618, bars
+#ff6a3d) in `src-tauri/src/tray.rs`, which keeps each pixel's share of the bar colour, so the
+shape and its smooth edges stay the same.
+
+| State | When | Tile | Bars | Tooltip |
+| --- | --- | --- | --- | --- |
+| Ready | No dictation | #161618 (unchanged) | #8a8990, dimmed | „Transcribber: bereit“ |
+| Recording | From the key press until the microphone closes after the second press (it is open or opening) | #c42b1c (`--close`) | #f7f7f8 (`--pill-bar`) | „Transcribber: nimmt auf“ |
+| Finishing | Microphone off, the last text is still being typed | #161618 | #ff6a3d (the app icon unchanged) | „Transcribber: wird abgeschlossen“ |
+
+Contrast (WCAG ratio): ready bars #8a8990 on the tile 5.22; recording bars on the red tile 5.29;
+finishing bars on the tile 6.35; the red tile against a dark taskbar #1c1c1c 3.01. The dark tile
+is nearly as dark as a dark taskbar (1.06), so there the ready icon reads as grey bars alone.
+
 ## References
 
 All in `.harness/runs/2026-12-05-ui-redesign/reference/` (captured 2026-12-05):

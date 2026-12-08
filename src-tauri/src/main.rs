@@ -12,6 +12,7 @@ mod overlay;
 mod providers;
 mod session;
 mod settings;
+mod tray;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -193,6 +194,7 @@ fn apply_language(app: &AppHandle, language: Language) {
             Err(err) => eprintln!("tray menu not built: {err}"),
         }
     }
+    tray::refresh_text(app);
     let _ = app.emit(LANGUAGE_EVENT, i18n::Strings::current());
 }
 
@@ -358,8 +360,9 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let menu = tray_menu(app)?;
+    let (icon, tooltip) = tray::first_look(app);
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
-        .tooltip("Transcribber")
+        .tooltip(tooltip)
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
@@ -379,10 +382,11 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                 show_settings(tray.app_handle());
             }
         });
-    if let Some(icon) = app.default_window_icon() {
-        builder = builder.icon(icon.clone());
+    if let Some(icon) = icon {
+        builder = builder.icon(icon);
     }
     builder.build(app)?;
+    tray::keep_visible();
     Ok(())
 }
 

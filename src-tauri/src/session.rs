@@ -16,6 +16,7 @@ use crate::inject::{self, Keyboard, SendInputKeyboard, Stop, WindowId};
 use crate::overlay::{self, View};
 use crate::providers::{claude, codex, Event};
 use crate::settings::{Hotkey, Provider, Settings};
+use crate::tray;
 use crate::{lock, AppState};
 
 /// Characters of committed text the overlay shows.
@@ -118,6 +119,7 @@ pub fn toggle(app: &AppHandle, key: Hotkey) {
         Press::EndWait => GIVE_UP_WAITING.store(true, Ordering::SeqCst),
         Press::Nothing => {}
     }
+    tray::refresh(app);
 }
 
 fn start(app: AppHandle, target: Option<WindowId>, key: Hotkey) {
@@ -180,6 +182,7 @@ fn start(app: AppHandle, target: Option<WindowId>, key: Hotkey) {
             *phase = Phase::Recording { capture, provider };
         }
     }
+    tray::refresh(&app);
 
     match provider {
         Provider::Claude => {
@@ -201,6 +204,8 @@ fn stop_capture(app: &AppHandle) {
         Phase::Recording { capture, .. } => capture.stop(),
         other => *phase = other,
     }
+    drop(phase);
+    tray::refresh(app);
 }
 
 fn phase_name(app: &AppHandle) -> &'static str {
@@ -728,6 +733,7 @@ async fn finish(
     // Emit before going idle, so a new session's first view always arrives after this one.
     overlay::emit(&app, view);
     *lock(&app.state::<AppState>().phase) = Phase::Idle;
+    tray::refresh(&app);
     tokio::time::sleep(linger).await;
     let idle = matches!(*lock(&app.state::<AppState>().phase), Phase::Idle);
     if idle && SESSION.load(Ordering::SeqCst) == session {

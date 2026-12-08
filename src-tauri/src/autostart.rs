@@ -15,7 +15,7 @@ const VALUE_NAME: &str = "Transcribber";
 const ERROR_SUCCESS: u32 = 0;
 const ERROR_FILE_NOT_FOUND: u32 = 2;
 
-fn wide(text: impl Into<OsString>) -> Vec<u16> {
+pub(crate) fn wide(text: impl Into<OsString>) -> Vec<u16> {
     text.into().encode_wide().chain(Some(0)).collect()
 }
 

@@ -99,6 +99,8 @@ On the Codex route each section is typed once it is recognised and is never corr
 
 ### Tray
 
+The tray icon shows whether you are dictating: grey bars when nothing runs, a red icon while it records, and the usual orange icon while the last words are still being typed. Hovering over it says the same. At its start Transcribber asks Windows to show the icon next to the clock instead of behind the "^" arrow; if you hide it under Windows Settings › Personalization › Taskbar › Other system tray icons, it stays hidden.
+
 A left click on the tray icon opens the settings. The right-click menu starts and stops a dictation, opens the settings and quits the app. Closing the settings window keeps Transcribber running in the tray. Starting Transcribber a second time opens the settings of the copy that is already running.
 
 ## What leaves your PC
@@ -183,6 +185,7 @@ gh attestation verify Transcribber_<version>_x64-setup.exe --repo maystudios/Tra
 | `src-tauri/src/inject.rs` | types text, presses Backspace and Enter through Windows input |
 | `src-tauri/src/clipboard.rs` | puts the whole text into the clipboard when "Copy to clipboard" is on |
 | `src-tauri/src/overlay.rs` | the pill at the bottom of the screen, which never takes the focus |
+| `src-tauri/src/tray.rs` | the tray icon for each state, and keeping it visible next to the clock |
 | `src-tauri/src/i18n.rs` | English and German texts (`src-tauri/i18n/`) |
 | `src-tauri/src/chrome.rs` | rounded window corners |
 | `src-tauri/src/autostart.rs` | the autostart entry in the registry |

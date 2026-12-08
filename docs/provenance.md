@@ -22,3 +22,4 @@ distribution).
 | Content | File | Source | Licence |
 | --- | --- | --- | --- |
 | App and tray icon | `src-tauri/icons/icon.ico` | [OFFEN: Herkunft des App- und Tray-Symbols; seit dem ersten Commit 04b0675 im Repository, Werkzeug, Prompt und Datum nicht festgehalten] | [OFFEN] |
+| Tray state icons (ready, recording) | none; painted at runtime by `src-tauri/src/tray.rs` | Recoloured from `icon.ico` (2026-12-07), colours in DESIGN.md („Tray icon“); finishing shows `icon.ico` unchanged | Same as `icon.ico` |
