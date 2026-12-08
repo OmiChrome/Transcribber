@@ -1058,7 +1058,9 @@ mod tests {
 
     use crate::providers::claude;
     use crate::providers::claude::segments::{Segments, StreamId};
-    use crate::providers::claude::streams::StreamEvent;
+    use crate::providers::claude::streams::{
+        self, StreamEvent, StreamEvents, StreamInput, Transport,
+    };
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         INPUT, KEYEVENTF_UNICODE, VK_BACK, VK_RETURN,
     };
@@ -1869,5 +1871,151 @@ mod tests {
         );
         take(&mut out, Event::Final("Hallo Welt.".to_owned()));
         assert_eq!(entries(&log), ["type Hallo Welt."]);
+    }
+
+    // N1 (2026-12-08): live check of the per-sentence streams (AC-08), synthetic speech only.
+
+    /// A transport that passes everything through to the real one and records it with times.
+    struct Recording<T> {
+        inner: T,
+        log: Arc<Mutex<Vec<serde_json::Value>>>,
+        start: Instant,
+    }
+
+    fn ms_since(start: Instant) -> f64 {
+        let now = Instant::now();
+        let ms = if now >= start {
+            now.duration_since(start).as_secs_f64()
+        } else {
+            -start.duration_since(now).as_secs_f64()
+        };
+        (ms * 10_000.0).round() / 10.0
+    }
+
+    impl<T: Transport> Transport for Recording<T> {
+        fn open(
+            &self,
+            id: StreamId,
+            mut input: UnboundedReceiver<StreamInput>,
+            events: StreamEvents,
+        ) {
+            let (start, log) = (self.start, Arc::clone(&self.log));
+            let record = move |kind: &str, data: serde_json::Value| {
+                log.lock().unwrap().push(serde_json::json!({
+                    "t_ms": ms_since(start), "stream": id, "kind": kind, "data": data
+                }));
+            };
+            record("open", serde_json::Value::Null);
+            let (input_tx, input_rx) = mpsc::unbounded_channel();
+            let (events_tx, mut events_rx) = mpsc::unbounded_channel();
+            self.inner.open(id, input_rx, events_tx);
+            let record_input = record.clone();
+            tauri::async_runtime::spawn(async move {
+                let mut chunks = 0;
+                while let Some(next) = input.recv().await {
+                    match &next {
+                        StreamInput::Audio(_) => {
+                            chunks += 1;
+                            if chunks == 1 {
+                                record_input("first_audio", serde_json::Value::Null);
+                            }
+                        }
+                        StreamInput::Finish => record_input("finish", chunks.into()),
+                    }
+                    let _ = input_tx.send(next);
+                }
+                record_input("dropped", chunks.into());
+            });
+            tauri::async_runtime::spawn(async move {
+                while let Some((id, event)) = events_rx.recv().await {
+                    record("event", serde_json::Value::String(format!("{event:?}")));
+                    let _ = events.send((id, event));
+                }
+            });
+        }
+    }
+
+    fn wav_samples(path: &str) -> Vec<i16> {
+        let bytes = std::fs::read(path).expect("wav not readable");
+        let data = bytes
+            .windows(4)
+            .position(|w| w == b"data")
+            .expect("no data chunk")
+            + 8;
+        let (pairs, _) = bytes[data..].as_chunks::<2>();
+        pairs.iter().map(|&pair| i16::from_le_bytes(pair)).collect()
+    }
+
+    /// Streams a 16 kHz mono WAV at real-time pace in 10 ms chunks through the real Claude streams
+    /// (one per sentence) and the session's word-by-word path with the fake keyboard, and writes
+    /// every stream and session event with its time to a JSONL file.
+    /// Run with: TRANSCRIBBER_TEST_WAV=<wav> TRANSCRIBBER_LIVE_LOG=<jsonl>
+    /// cargo test -- --ignored live_claude_sentence_streams
+    #[test]
+    #[ignore]
+    fn live_claude_sentence_streams() {
+        let wav = std::env::var("TRANSCRIBBER_TEST_WAV").expect("TRANSCRIBBER_TEST_WAV not set");
+        let path = std::env::var("TRANSCRIBBER_LIVE_LOG").expect("TRANSCRIBBER_LIVE_LOG not set");
+        let samples = wav_samples(&wav);
+        let log = Log::default();
+        let keyboard = FakeKeyboard::new(&log);
+        let mut out = output(&keyboard, true, Provider::Claude, false).in_mode(LiveMode::Words);
+        let records = Arc::new(Mutex::new(Vec::new()));
+        let transport = claude::VoiceSocket::new("de".to_owned()).expect("Claude login");
+        let start = Instant::now() + Duration::from_millis(1_000);
+        let recording = Recording {
+            inner: transport,
+            log: Arc::clone(&records),
+            start,
+        };
+        let session_records = Arc::clone(&records);
+        let session = |out: &Output, event: &Event| {
+            let (kind, text) = match event {
+                Event::Interim(text) => ("interim", text),
+                Event::Final(text) => ("final", text),
+                Event::Error(text) => ("error", text),
+            };
+            session_records.lock().unwrap().push(serde_json::json!({
+                "t_ms": ms_since(start), "kind": kind, "text": text, "typed": out.typed
+            }));
+        };
+        tauri::async_runtime::block_on(async {
+            let (audio_tx, audio_rx) = mpsc::unbounded_channel();
+            let (event_tx, mut events) = mpsc::unbounded_channel();
+            let dictation =
+                tauri::async_runtime::spawn(streams::run(recording, audio_rx, event_tx, true));
+            // The streams connect during the first second, as the app's do while the overlay opens.
+            let start = tokio::time::Instant::from_std(start);
+            for (index, chunk) in samples.chunks(160).enumerate() {
+                tokio::time::sleep_until(start + Duration::from_millis(index as u64 * 10)).await;
+                let _ = audio_tx.send(chunk.to_vec());
+                while let Ok(event) = events.try_recv() {
+                    out.take(event.clone()).await;
+                    session(&out, &event);
+                }
+            }
+            drop(audio_tx);
+            while let Some(event) = events.recv().await {
+                out.take(event.clone()).await;
+                session(&out, &event);
+            }
+            let _ = dictation.await;
+        });
+        finish_with(&mut out, &Settings::default(), &log, TARGET_GRACE);
+        let summary = serde_json::json!({
+            "kind": "summary", "wav": wav, "audio_ms": samples.len() as f64 / 16.0,
+            "window": keyboard.text(), "backspaces": keyboard.backspaces(),
+            "window_equals_typed": keyboard.text() == out.typed, "error": out.error,
+        });
+        let mut lines: Vec<String> = records
+            .lock()
+            .unwrap()
+            .iter()
+            .map(serde_json::Value::to_string)
+            .collect();
+        lines.push(summary.to_string());
+        std::fs::write(&path, lines.join("\n") + "\n").expect("log not written");
+        println!("{summary}");
+        assert!(out.error.is_none(), "the dictation failed: {:?}", out.error);
     }
 }

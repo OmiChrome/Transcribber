@@ -11,7 +11,7 @@ pub(crate) mod streams;
 use super::{AudioRx, Event, EventTx};
 
 #[cfg(test)]
-pub(crate) use socket::stream_event;
+pub(crate) use socket::{stream_event, VoiceSocket};
 
 /// Runs one dictation; `segmenting`: one stream per sentence instead of one for the whole dictation.
 pub async fn run(audio: AudioRx, events: EventTx, language: String, segmenting: bool) {
