@@ -168,7 +168,15 @@ pub async fn run<T: Transport>(
     let mut recording = true;
     loop {
         let deadline = dictation.next_deadline();
+        // A fixed order among inputs that are ready together: what the streams reported first (a
+        // final beats its timer, a failed spare is known before the next chunk could cut onto it),
+        // then the timers, then the audio.
         tokio::select! {
+            biased;
+            Some((id, event)) = stream_rx.recv() => dictation.on_stream(id, event),
+            () = sleep_until(deadline.unwrap_or_else(Instant::now)), if deadline.is_some() => {
+                dictation.on_timers(Instant::now());
+            }
             chunk = audio.recv(), if recording && dictation.current.is_some() => match chunk {
                 Some(samples) => dictation.hear(samples),
                 None => {
@@ -176,10 +184,6 @@ pub async fn run<T: Transport>(
                     dictation.stop();
                 }
             },
-            Some((id, event)) = stream_rx.recv() => dictation.on_stream(id, event),
-            () = sleep_until(deadline.unwrap_or_else(Instant::now)), if deadline.is_some() => {
-                dictation.on_timers(Instant::now());
-            }
         }
         if dictation.current.is_none() && dictation.closing.is_empty() {
             break;
@@ -977,6 +981,68 @@ mod tests {
             "the stream was dropped, so it sends nothing once it connects"
         );
         assert_eq!(dictation.events(), Vec::<Event>::new());
+    }
+
+    /// Which of several ready inputs the dictation takes first is what the next two tests check; each
+    /// runs its case many times so that a random order would show.
+    const ORDER_RUNS: usize = 16;
+
+    #[tokio::test(start_paused = true)]
+    async fn a_final_queued_when_the_deadline_fires_wins_over_the_timer() {
+        for run in 0..ORDER_RUNS {
+            let mut dictation = Harness::start(true).await;
+            dictation.first_sentence(0, 1, "Hallo Welt.").await;
+            // Chunk 149 cuts; CloseStream goes out and the idle timer of stream 0 starts.
+            dictation.feed(silence(PAUSE_MS as usize)).await;
+            settle().await;
+            // The idle deadline passes, and the final arrives at the same moment.
+            tokio::time::advance(FINALIZE_IDLE).await;
+            dictation.queue(0, text_final("Hallo, Welt."));
+            dictation.queue(0, StreamEvent::Closed);
+            settle().await;
+            let events = dictation.events();
+            assert_eq!(
+                events.last(),
+                Some(&final_("Hallo, Welt.")),
+                "run {run}: the final, not the last interim: {events:?}"
+            );
+            assert!(
+                !events.contains(&final_("Hallo Welt.")),
+                "run {run}: the timer ended the segment first: {events:?}"
+            );
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_spare_failure_queued_with_the_cutting_chunk_is_handled_before_the_cut() {
+        for run in 0..ORDER_RUNS {
+            let mut dictation = Harness::start(true).await;
+            dictation.first_sentence(0, 1, "Hallo Welt.").await;
+            // 290 ms of the pause; the next chunk would complete 300 ms and cut.
+            dictation.feed(silence(PAUSE_MS as usize - 10)).await;
+            dictation.queue(1, StreamEvent::Failed("Connection lost.".to_owned()));
+            dictation.push(silence(10).remove(0));
+            settle().await;
+            dictation.collect();
+            assert!(
+                !dictation.state(0).0,
+                "run {run}: no cut onto the failed spare"
+            );
+            assert_eq!(
+                dictation.received(0),
+                chunks(0..150),
+                "run {run}: the first stream goes on"
+            );
+            assert_eq!(dictation.received(1), chunks(0..0), "run {run}");
+            assert!(
+                !dictation
+                    .events()
+                    .iter()
+                    .any(|event| matches!(event, Event::Error(_))),
+                "run {run}: the failed spare was promoted and ended the dictation"
+            );
+            assert!(!dictation.task.is_finished(), "run {run}");
+        }
     }
 
     #[tokio::test(start_paused = true)]
