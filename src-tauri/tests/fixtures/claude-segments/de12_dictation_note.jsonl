@@ -1,0 +1,204 @@
+{"t_ms":-645.5,"spare":1}
+{"t_ms":1664.2,"stream":0,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Also,\"}"}
+{"t_ms":2121.0,"discard":1}
+{"t_ms":2121.0,"spare":2}
+{"t_ms":2264.8,"stream":1,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Kurze Info\"}"}
+{"t_ms":2264.8,"stream":1,"raw":"{\"type\": \"TranscriptText\", \"data\": \"Kurze Info\"}"}
+{"t_ms":2264.8,"stream":1,"raw":"{\"type\": \"TranscriptEndpoint\"}"}
+{"t_ms":2264.8,"stream":1,"raw":"{\"type\": \"TranscriptStreamEnd\", \"outcome\": \"ok\"}"}
+{"t_ms":2264.8,"stream":1,"closed":true}
+{"t_ms":2281.4,"stream":0,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Also, kurze\"}"}
+{"t_ms":2661.9,"stream":0,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Also, kurze Info\"}"}
+{"t_ms":2977.4,"stream":0,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Also, kurze Info zum\"}"}
+{"t_ms":3469.6,"stream":0,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Also, kurze Info zum Umzug\"}"}
+{"t_ms":3707.8,"stream":0,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Also, kurze Info zum Umzug der\"}"}
+{"t_ms":4297.0,"stream":0,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Also, kurze Info zum Umzug der Abteilung,\"}"}
+{"t_ms":4790.1,"stream":0,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Also, kurze Info zum Umzug der Abteilung, das\"}"}
+{"t_ms":4951.9,"stream":0,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Also, kurze Info zum Umzug der Abteilung, das wird\"}"}
+{"t_ms":5267.4,"stream":0,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Also, kurze Info zum Umzug der Abteilung, das wird jetzt\"}"}
+{"t_ms":5462.0,"stream":0,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Also, kurze Info zum Umzug der Abteilung, das wird jetzt doch\"}"}
+{"t_ms":5686.5,"stream":0,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Also, kurze Info zum Umzug der Abteilung, das wird jetzt doch erst\"}"}
+{"t_ms":5872.0,"stream":0,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Also, kurze Info zum Umzug der Abteilung, das wird jetzt doch erst im\"}"}
+{"t_ms":6287.5,"stream":0,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Also, kurze Info zum Umzug der Abteilung, das wird jetzt doch erst im Fr\\u00fchjahr\"}"}
+{"t_ms":6988.4,"stream":0,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Also, kurze Info zum Umzug der Abteilung, das wird jetzt doch erst im Fr\\u00fchjahr passieren,\"}"}
+{"t_ms":7392.9,"stream":0,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Also, kurze Info zum Umzug der Abteilung, das wird jetzt doch erst im Fr\\u00fchjahr passieren, weil\"}"}
+{"t_ms":7552.3,"stream":0,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Also, kurze Info zum Umzug der Abteilung, das wird jetzt doch erst im Fr\\u00fchjahr passieren, weil die\"}"}
+{"t_ms":7860.6,"stream":0,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Also, kurze Info zum Umzug der Abteilung, das wird jetzt doch erst im Fr\\u00fchjahr passieren, weil die neuen\"}"}
+{"t_ms":8280.0,"stream":0,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Also, kurze Info zum Umzug der Abteilung, das wird jetzt doch erst im Fr\\u00fchjahr passieren, weil die neuen R\\u00e4ume\"}"}
+{"t_ms":8457.4,"stream":0,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Also, kurze Info zum Umzug der Abteilung, das wird jetzt doch erst im Fr\\u00fchjahr passieren, weil die neuen R\\u00e4ume halt\"}"}
+{"t_ms":8693.2,"stream":0,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Also, kurze Info zum Umzug der Abteilung, das wird jetzt doch erst im Fr\\u00fchjahr passieren, weil die neuen R\\u00e4ume halt noch\"}"}
+{"t_ms":8861.3,"stream":0,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Also, kurze Info zum Umzug der Abteilung, das wird jetzt doch erst im Fr\\u00fchjahr passieren, weil die neuen R\\u00e4ume halt noch nicht\"}"}
+{"t_ms":9376.1,"stream":0,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Also, kurze Info zum Umzug der Abteilung, das wird jetzt doch erst im Fr\\u00fchjahr passieren, weil die neuen R\\u00e4ume halt noch nicht fertig\"}"}
+{"t_ms":9676.1,"stream":0,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Also, kurze Info zum Umzug der Abteilung, das wird jetzt doch erst im Fr\\u00fchjahr passieren, weil die neuen R\\u00e4ume halt noch nicht fertig sind\"}"}
+{"t_ms":10068.1,"stream":0,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Also, kurze Info zum Umzug der Abteilung, das wird jetzt doch erst im Fr\\u00fchjahr passieren, weil die neuen R\\u00e4ume halt noch nicht fertig sind und\"}"}
+{"t_ms":10268.9,"stream":0,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Also, kurze Info zum Umzug der Abteilung, das wird jetzt doch erst im Fr\\u00fchjahr passieren, weil die neuen R\\u00e4ume halt noch nicht fertig sind und der\"}"}
+{"t_ms":10499.7,"stream":0,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Also, kurze Info zum Umzug der Abteilung, das wird jetzt doch erst im Fr\\u00fchjahr passieren, weil die neuen R\\u00e4ume halt noch nicht fertig sind und der Boden\"}"}
+{"t_ms":10997.9,"stream":0,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Also, kurze Info zum Umzug der Abteilung, das wird jetzt doch erst im Fr\\u00fchjahr passieren, weil die neuen R\\u00e4ume halt noch nicht fertig sind und der Boden quasi\"}"}
+{"t_ms":11380.8,"stream":0,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Also, kurze Info zum Umzug der Abteilung, das wird jetzt doch erst im Fr\\u00fchjahr passieren, weil die neuen R\\u00e4ume halt noch nicht fertig sind und der Boden quasi nochmal\"}"}
+{"t_ms":11806.5,"stream":0,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Also, kurze Info zum Umzug der Abteilung, das wird jetzt doch erst im Fr\\u00fchjahr passieren, weil die neuen R\\u00e4ume halt noch nicht fertig sind und der Boden quasi nochmal gemacht\"}"}
+{"t_ms":12084.2,"stream":0,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Also, kurze Info zum Umzug der Abteilung, das wird jetzt doch erst im Fr\\u00fchjahr passieren, weil die neuen R\\u00e4ume halt noch nicht fertig sind und der Boden quasi nochmal gemacht werden\"}"}
+{"t_ms":12654.4,"stream":0,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Also, kurze Info zum Umzug der Abteilung, das wird jetzt doch erst im Fr\\u00fchjahr passieren, weil die neuen R\\u00e4ume halt noch nicht fertig sind und der Boden quasi nochmal gemacht werden muss.\"}"}
+{"t_ms":12668.9,"cut":{"from":0,"to":2,"tee":true}}
+{"t_ms":12669.0,"spare":3}
+{"t_ms":12806.9,"stream":0,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Also, kurze Info zum Umzug der Abteilung, das wird jetzt doch erst im Fr\\u00fchjahr passieren, weil die neuen R\\u00e4ume halt noch nicht fertig sind und der Boden quasi nochmal gemacht werden muss. Wir m\\u00fcssen\"}"}
+{"t_ms":12823.5,"stream":0,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Also, kurze Info zum Umzug der Abteilung, das wird jetzt doch erst im Fr\\u00fchjahr passieren, weil die neuen R\\u00e4ume halt noch nicht fertig sind und der Boden quasi nochmal gemacht werden muss. Wir m\\u00fcssen\"}"}
+{"t_ms":12823.6,"stream":0,"raw":"{\"type\": \"TranscriptText\", \"data\": \"Also, kurze Info zum Umzug der Abteilung, das wird jetzt doch erst im Fr\\u00fchjahr passieren, weil die neuen R\\u00e4ume halt noch nicht fertig sind und der Boden quasi nochmal gemacht werden muss. Wir m\\u00fcssen\"}"}
+{"t_ms":12823.6,"stream":0,"raw":"{\"type\": \"TranscriptEndpoint\"}"}
+{"t_ms":12823.6,"stream":0,"raw":"{\"type\": \"TranscriptStreamEnd\", \"outcome\": \"ok\"}"}
+{"t_ms":12831.8,"stream":0,"closed":true}
+{"t_ms":13130.4,"stream":2,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wir\"}"}
+{"t_ms":13642.1,"stream":2,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wir m\\u00fcssen\"}"}
+{"t_ms":13960.7,"stream":2,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wir m\\u00fcssen bis\"}"}
+{"t_ms":14153.5,"stream":2,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wir m\\u00fcssen bis Ende\"}"}
+{"t_ms":14304.6,"stream":2,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wir m\\u00fcssen bis Ende des\"}"}
+{"t_ms":14859.6,"stream":2,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wir m\\u00fcssen bis Ende des Monats\"}"}
+{"t_ms":15228.5,"stream":2,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wir m\\u00fcssen bis Ende des Monats wissen,\"}"}
+{"t_ms":15823.1,"discard":3}
+{"t_ms":15823.2,"spare":4}
+{"t_ms":15974.3,"stream":3,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wer welche\"}"}
+{"t_ms":15974.4,"stream":3,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wer welche\"}"}
+{"t_ms":15974.4,"stream":3,"raw":"{\"type\": \"TranscriptText\", \"data\": \"Wer welche\"}"}
+{"t_ms":15974.4,"stream":3,"raw":"{\"type\": \"TranscriptEndpoint\"}"}
+{"t_ms":15974.4,"stream":3,"raw":"{\"type\": \"TranscriptStreamEnd\", \"outcome\": \"ok\"}"}
+{"t_ms":15991.7,"stream":3,"closed":true}
+{"t_ms":16132.8,"stream":2,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wir m\\u00fcssen bis Ende des Monats wissen, wer\"}"}
+{"t_ms":16529.4,"stream":2,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wir m\\u00fcssen bis Ende des Monats wissen, wer welche\"}"}
+{"t_ms":16981.7,"stream":2,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wir m\\u00fcssen bis Ende des Monats wissen, wer welche M\\u00f6bel\"}"}
+{"t_ms":17429.0,"stream":2,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wir m\\u00fcssen bis Ende des Monats wissen, wer welche M\\u00f6bel mitnehmen\"}"}
+{"t_ms":17847.3,"stream":2,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wir m\\u00fcssen bis Ende des Monats wissen, wer welche M\\u00f6bel mitnehmen will,\"}"}
+{"t_ms":18123.4,"stream":2,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wir m\\u00fcssen bis Ende des Monats wissen, wer welche M\\u00f6bel mitnehmen will, und\"}"}
+{"t_ms":18423.4,"stream":2,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wir m\\u00fcssen bis Ende des Monats wissen, wer welche M\\u00f6bel mitnehmen will, und zwar\"}"}
+{"t_ms":18671.5,"stream":2,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wir m\\u00fcssen bis Ende des Monats wissen, wer welche M\\u00f6bel mitnehmen will, und zwar am\"}"}
+{"t_ms":19015.8,"stream":2,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wir m\\u00fcssen bis Ende des Monats wissen, wer welche M\\u00f6bel mitnehmen will, und zwar am besten\"}"}
+{"t_ms":19256.7,"stream":2,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wir m\\u00fcssen bis Ende des Monats wissen, wer welche M\\u00f6bel mitnehmen will, und zwar am besten in\"}"}
+{"t_ms":19546.5,"stream":2,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wir m\\u00fcssen bis Ende des Monats wissen, wer welche M\\u00f6bel mitnehmen will, und zwar am besten in einer\"}"}
+{"t_ms":20130.6,"stream":2,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wir m\\u00fcssen bis Ende des Monats wissen, wer welche M\\u00f6bel mitnehmen will, und zwar am besten in einer einfachen\"}"}
+{"t_ms":20635.6,"stream":2,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wir m\\u00fcssen bis Ende des Monats wissen, wer welche M\\u00f6bel mitnehmen will, und zwar am besten in einer einfachen Liste.\"}"}
+{"t_ms":20645.3,"cut":{"from":2,"to":4,"tee":true}}
+{"t_ms":20645.3,"spare":5}
+{"t_ms":20782.2,"stream":2,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wir m\\u00fcssen bis Ende des Monats wissen, wer welche M\\u00f6bel mitnehmen will, und zwar am besten in einer einfachen Liste. Die Liste\"}"}
+{"t_ms":20807.9,"stream":2,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wir m\\u00fcssen bis Ende des Monats wissen, wer welche M\\u00f6bel mitnehmen will, und zwar am besten in einer einfachen Liste. Die Liste\"}"}
+{"t_ms":20807.9,"stream":2,"raw":"{\"type\": \"TranscriptText\", \"data\": \"Wir m\\u00fcssen bis Ende des Monats wissen, wer welche M\\u00f6bel mitnehmen will, und zwar am besten in einer einfachen Liste. Die Liste\"}"}
+{"t_ms":20807.9,"stream":2,"raw":"{\"type\": \"TranscriptEndpoint\"}"}
+{"t_ms":20807.9,"stream":2,"raw":"{\"type\": \"TranscriptStreamEnd\", \"outcome\": \"ok\"}"}
+{"t_ms":20808.0,"stream":2,"closed":true}
+{"t_ms":21110.3,"stream":4,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Die\"}"}
+{"t_ms":21595.4,"stream":4,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Die Liste\"}"}
+{"t_ms":21807.5,"stream":4,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Die Liste liegt\"}"}
+{"t_ms":22604.7,"stream":4,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Die Liste liegt sozusagen\"}"}
+{"t_ms":22823.7,"stream":4,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Die Liste liegt sozusagen schon\"}"}
+{"t_ms":22988.3,"stream":4,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Die Liste liegt sozusagen schon im\"}"}
+{"t_ms":23823.1,"stream":4,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Die Liste liegt sozusagen schon im gemeinsamen\"}"}
+{"t_ms":24201.7,"stream":4,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Die Liste liegt sozusagen schon im gemeinsamen Ordner,\"}"}
+{"t_ms":24614.3,"stream":4,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Die Liste liegt sozusagen schon im gemeinsamen Ordner, ihr\"}"}
+{"t_ms":25031.3,"stream":4,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Die Liste liegt sozusagen schon im gemeinsamen Ordner, ihr m\\u00fcsst\"}"}
+{"t_ms":25216.1,"stream":4,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Die Liste liegt sozusagen schon im gemeinsamen Ordner, ihr m\\u00fcsst halt\"}"}
+{"t_ms":25394.9,"stream":4,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Die Liste liegt sozusagen schon im gemeinsamen Ordner, ihr m\\u00fcsst halt nur\"}"}
+{"t_ms":25722.3,"stream":4,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Die Liste liegt sozusagen schon im gemeinsamen Ordner, ihr m\\u00fcsst halt nur eure\"}"}
+{"t_ms":26101.7,"stream":4,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Die Liste liegt sozusagen schon im gemeinsamen Ordner, ihr m\\u00fcsst halt nur eure Namen\"}"}
+{"t_ms":26507.7,"stream":4,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Die Liste liegt sozusagen schon im gemeinsamen Ordner, ihr m\\u00fcsst halt nur eure Namen und\"}"}
+{"t_ms":26695.4,"stream":4,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Die Liste liegt sozusagen schon im gemeinsamen Ordner, ihr m\\u00fcsst halt nur eure Namen und die\"}"}
+{"t_ms":26927.5,"stream":4,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Die Liste liegt sozusagen schon im gemeinsamen Ordner, ihr m\\u00fcsst halt nur eure Namen und die Sachen\"}"}
+{"t_ms":27713.0,"stream":4,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Die Liste liegt sozusagen schon im gemeinsamen Ordner, ihr m\\u00fcsst halt nur eure Namen und die Sachen eintragen.\"}"}
+{"t_ms":27724.8,"cut":{"from":4,"to":5,"tee":true}}
+{"t_ms":27724.9,"spare":6}
+{"t_ms":27963.8,"stream":4,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Die Liste liegt sozusagen schon im gemeinsamen Ordner, ihr m\\u00fcsst halt nur eure Namen und die Sachen eintragen.\"}"}
+{"t_ms":27963.8,"stream":4,"raw":"{\"type\": \"TranscriptText\", \"data\": \"Die Liste liegt sozusagen schon im gemeinsamen Ordner, ihr m\\u00fcsst halt nur eure Namen und die Sachen eintragen.\"}"}
+{"t_ms":27963.8,"stream":4,"raw":"{\"type\": \"TranscriptEndpoint\"}"}
+{"t_ms":27963.8,"stream":4,"raw":"{\"type\": \"TranscriptStreamEnd\", \"outcome\": \"ok\"}"}
+{"t_ms":27963.8,"stream":4,"closed":true}
+{"t_ms":28597.3,"stream":5,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Ach\"}"}
+{"t_ms":29048.9,"stream":5,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Ach so,\"}"}
+{"t_ms":29535.3,"stream":5,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Ach so, und\"}"}
+{"t_ms":29752.9,"stream":5,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Ach so, und die\"}"}
+{"t_ms":30144.3,"stream":5,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Ach so, und die Drucker\"}"}
+{"t_ms":30439.4,"stream":5,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Ach so, und die Drucker bleiben\"}"}
+{"t_ms":30945.5,"stream":5,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Ach so, und die Drucker bleiben hier,\"}"}
+{"t_ms":31338.4,"stream":5,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Ach so, und die Drucker bleiben hier, die\"}"}
+{"t_ms":31629.5,"stream":5,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Ach so, und die Drucker bleiben hier, die werden\"}"}
+{"t_ms":31953.2,"stream":5,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Ach so, und die Drucker bleiben hier, die werden nicht\"}"}
+{"t_ms":32635.3,"stream":5,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Ach so, und die Drucker bleiben hier, die werden nicht mitgenommen.\"}"}
+{"t_ms":32640.3,"cut":{"from":5,"to":6,"tee":true}}
+{"t_ms":32640.3,"spare":7}
+{"t_ms":32820.0,"stream":5,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Ach so, und die Drucker bleiben hier, die werden nicht mitgenommen. Wer braucht\"}"}
+{"t_ms":32845.1,"stream":5,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Ach so, und die Drucker bleiben hier, die werden nicht mitgenommen. Wer braucht\"}"}
+{"t_ms":32845.1,"stream":5,"raw":"{\"type\": \"TranscriptText\", \"data\": \"Ach so, und die Drucker bleiben hier, die werden nicht mitgenommen. Wer braucht\"}"}
+{"t_ms":32845.1,"stream":5,"raw":"{\"type\": \"TranscriptEndpoint\"}"}
+{"t_ms":32845.1,"stream":5,"raw":"{\"type\": \"TranscriptStreamEnd\", \"outcome\": \"ok\"}"}
+{"t_ms":32845.2,"stream":5,"closed":true}
+{"t_ms":33230.1,"stream":6,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wer\"}"}
+{"t_ms":33601.5,"stream":6,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wer braucht\"}"}
+{"t_ms":34115.6,"stream":6,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wer braucht eigentlich\"}"}
+{"t_ms":34292.7,"stream":6,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wer braucht eigentlich noch\"}"}
+{"t_ms":34600.5,"stream":6,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wer braucht eigentlich noch einen\"}"}
+{"t_ms":35014.5,"stream":6,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wer braucht eigentlich noch einen zweiten\"}"}
+{"t_ms":35751.3,"stream":6,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wer braucht eigentlich noch einen zweiten Bildschirm?\"}"}
+{"t_ms":35762.6,"cut":{"from":6,"to":7,"tee":true}}
+{"t_ms":35762.6,"spare":8}
+{"t_ms":35909.5,"stream":6,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wer braucht eigentlich noch einen zweiten Bildschirm? Wenn\"}"}
+{"t_ms":35934.6,"stream":6,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wer braucht eigentlich noch einen zweiten Bildschirm? Wenn\"}"}
+{"t_ms":35934.6,"stream":6,"raw":"{\"type\": \"TranscriptText\", \"data\": \"Wer braucht eigentlich noch einen zweiten Bildschirm? Wenn\"}"}
+{"t_ms":35934.7,"stream":6,"raw":"{\"type\": \"TranscriptEndpoint\"}"}
+{"t_ms":35934.7,"stream":6,"raw":"{\"type\": \"TranscriptStreamEnd\", \"outcome\": \"ok\"}"}
+{"t_ms":35934.7,"stream":6,"closed":true}
+{"t_ms":36419.7,"stream":7,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wenn\"}"}
+{"t_ms":36751.5,"stream":7,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wenn jemand\"}"}
+{"t_ms":37283.9,"stream":7,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wenn jemand Fragen\"}"}
+{"t_ms":37457.1,"stream":7,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wenn jemand Fragen hat,\"}"}
+{"t_ms":37863.9,"stream":7,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wenn jemand Fragen hat, dann\"}"}
+{"t_ms":38451.0,"stream":7,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wenn jemand Fragen hat, dann einfach\"}"}
+{"t_ms":38674.9,"stream":7,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wenn jemand Fragen hat, dann einfach bei\"}"}
+{"t_ms":38918.3,"stream":7,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wenn jemand Fragen hat, dann einfach bei mir\"}"}
+{"t_ms":39353.3,"stream":7,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wenn jemand Fragen hat, dann einfach bei mir melden\"}"}
+{"t_ms":39997.8,"stream":7,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wenn jemand Fragen hat, dann einfach bei mir melden oder\"}"}
+{"t_ms":40256.4,"stream":7,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wenn jemand Fragen hat, dann einfach bei mir melden oder halt\"}"}
+{"t_ms":40708.4,"stream":7,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wenn jemand Fragen hat, dann einfach bei mir melden oder halt direkt\"}"}
+{"t_ms":40884.9,"stream":7,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wenn jemand Fragen hat, dann einfach bei mir melden oder halt direkt bei\"}"}
+{"t_ms":41076.9,"stream":7,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wenn jemand Fragen hat, dann einfach bei mir melden oder halt direkt bei der\"}"}
+{"t_ms":41785.8,"stream":7,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wenn jemand Fragen hat, dann einfach bei mir melden oder halt direkt bei der Hausverwaltung\"}"}
+{"t_ms":42477.3,"stream":7,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wenn jemand Fragen hat, dann einfach bei mir melden oder halt direkt bei der Hausverwaltung anrufen,\"}"}
+{"t_ms":42859.1,"stream":7,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wenn jemand Fragen hat, dann einfach bei mir melden oder halt direkt bei der Hausverwaltung anrufen, die\"}"}
+{"t_ms":43161.5,"stream":7,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wenn jemand Fragen hat, dann einfach bei mir melden oder halt direkt bei der Hausverwaltung anrufen, die wissen\"}"}
+{"t_ms":43356.8,"stream":7,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wenn jemand Fragen hat, dann einfach bei mir melden oder halt direkt bei der Hausverwaltung anrufen, die wissen da\"}"}
+{"t_ms":43777.2,"stream":7,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wenn jemand Fragen hat, dann einfach bei mir melden oder halt direkt bei der Hausverwaltung anrufen, die wissen da quasi\"}"}
+{"t_ms":44085.2,"stream":7,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wenn jemand Fragen hat, dann einfach bei mir melden oder halt direkt bei der Hausverwaltung anrufen, die wissen da quasi besser\"}"}
+{"t_ms":44617.5,"stream":7,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wenn jemand Fragen hat, dann einfach bei mir melden oder halt direkt bei der Hausverwaltung anrufen, die wissen da quasi besser Bescheid\"}"}
+{"t_ms":44761.6,"stream":7,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wenn jemand Fragen hat, dann einfach bei mir melden oder halt direkt bei der Hausverwaltung anrufen, die wissen da quasi besser Bescheid als\"}"}
+{"t_ms":45068.2,"stream":7,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wenn jemand Fragen hat, dann einfach bei mir melden oder halt direkt bei der Hausverwaltung anrufen, die wissen da quasi besser Bescheid als ich,\"}"}
+{"t_ms":45566.5,"stream":7,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wenn jemand Fragen hat, dann einfach bei mir melden oder halt direkt bei der Hausverwaltung anrufen, die wissen da quasi besser Bescheid als ich, weil die\"}"}
+{"t_ms":45865.9,"stream":7,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wenn jemand Fragen hat, dann einfach bei mir melden oder halt direkt bei der Hausverwaltung anrufen, die wissen da quasi besser Bescheid als ich, weil die das\"}"}
+{"t_ms":46092.9,"stream":7,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wenn jemand Fragen hat, dann einfach bei mir melden oder halt direkt bei der Hausverwaltung anrufen, die wissen da quasi besser Bescheid als ich, weil die das ja\"}"}
+{"t_ms":46295.0,"stream":7,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wenn jemand Fragen hat, dann einfach bei mir melden oder halt direkt bei der Hausverwaltung anrufen, die wissen da quasi besser Bescheid als ich, weil die das ja auch\"}"}
+{"t_ms":46772.8,"stream":7,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wenn jemand Fragen hat, dann einfach bei mir melden oder halt direkt bei der Hausverwaltung anrufen, die wissen da quasi besser Bescheid als ich, weil die das ja auch planen.\"}"}
+{"t_ms":46780.7,"cut":{"from":7,"to":8,"tee":true}}
+{"t_ms":46780.7,"spare":9}
+{"t_ms":46976.2,"stream":7,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wenn jemand Fragen hat, dann einfach bei mir melden oder halt direkt bei der Hausverwaltung anrufen, die wissen da quasi besser Bescheid als ich, weil die das ja auch planen. Ich\"}"}
+{"t_ms":46993.1,"stream":7,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Wenn jemand Fragen hat, dann einfach bei mir melden oder halt direkt bei der Hausverwaltung anrufen, die wissen da quasi besser Bescheid als ich, weil die das ja auch planen. Ich\"}"}
+{"t_ms":46993.1,"stream":7,"raw":"{\"type\": \"TranscriptText\", \"data\": \"Wenn jemand Fragen hat, dann einfach bei mir melden oder halt direkt bei der Hausverwaltung anrufen, die wissen da quasi besser Bescheid als ich, weil die das ja auch planen. Ich\"}"}
+{"t_ms":46993.1,"stream":7,"raw":"{\"type\": \"TranscriptEndpoint\"}"}
+{"t_ms":46993.1,"stream":7,"raw":"{\"type\": \"TranscriptStreamEnd\", \"outcome\": \"ok\"}"}
+{"t_ms":46993.1,"stream":7,"closed":true}
+{"t_ms":47399.4,"stream":8,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Ich\"}"}
+{"t_ms":47812.5,"stream":8,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Ich schreibe\"}"}
+{"t_ms":48318.6,"stream":8,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Ich schreibe n\\u00e4chste\"}"}
+{"t_ms":48731.6,"stream":8,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Ich schreibe n\\u00e4chste Woche\"}"}
+{"t_ms":49144.9,"stream":8,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Ich schreibe n\\u00e4chste Woche nochmal\"}"}
+{"t_ms":49435.9,"stream":8,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Ich schreibe n\\u00e4chste Woche nochmal eine\"}"}
+{"t_ms":50230.9,"stream":8,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Ich schreibe n\\u00e4chste Woche nochmal eine Erinnerung,\"}"}
+{"t_ms":50626.1,"stream":8,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Ich schreibe n\\u00e4chste Woche nochmal eine Erinnerung, und\"}"}
+{"t_ms":50810.7,"stream":8,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Ich schreibe n\\u00e4chste Woche nochmal eine Erinnerung, und dann\"}"}
+{"t_ms":51123.2,"stream":8,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Ich schreibe n\\u00e4chste Woche nochmal eine Erinnerung, und dann sehen\"}"}
+{"t_ms":51320.6,"stream":8,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Ich schreibe n\\u00e4chste Woche nochmal eine Erinnerung, und dann sehen wir\"}"}
+{"t_ms":51836.4,"stream":8,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Ich schreibe n\\u00e4chste Woche nochmal eine Erinnerung, und dann sehen wir weiter.\"}"}
+{"t_ms":51842.4,"cut":{"from":8,"to":9,"tee":true}}
+{"t_ms":51842.4,"spare":10}
+{"t_ms":51869.9,"stop":true}
+{"t_ms":52011.0,"stream":9,"raw":"{\"type\": \"TranscriptStreamEnd\", \"outcome\": \"empty\"}"}
+{"t_ms":52142.6,"stream":8,"raw":"{\"type\": \"TranscriptInterim\", \"data\": \"Ich schreibe n\\u00e4chste Woche nochmal eine Erinnerung, und dann sehen wir weiter.\"}"}
+{"t_ms":52159.1,"stream":8,"raw":"{\"type\": \"TranscriptText\", \"data\": \"Ich schreibe n\\u00e4chste Woche nochmal eine Erinnerung, und dann sehen wir weiter.\"}"}
+{"t_ms":52167.4,"stream":8,"raw":"{\"type\": \"TranscriptEndpoint\"}"}
+{"t_ms":52184.6,"stream":8,"raw":"{\"type\": \"TranscriptStreamEnd\", \"outcome\": \"ok\"}"}
+{"t_ms":52184.6,"stream":8,"closed":true}
+{"t_ms":52226.1,"stream":9,"closed":true}
+{"t_ms":52727.5,"stream":10,"raw":"{\"type\": \"TranscriptStreamEnd\", \"outcome\": \"empty\"}"}
+{"t_ms":52769.5,"stream":10,"closed":true}

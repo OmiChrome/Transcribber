@@ -1698,4 +1698,176 @@ mod tests {
         assert_eq!(out.typed, keyboard.text());
         drop(events_tx);
     }
+
+    // N1 (2026-12-08): one stream per sentence on the Claude route, replayed from the S2 logs.
+
+    /// Stored tee runs of the S2 probe (synthetic speech, invented text), the Backspaces the S2
+    /// report counts for each in the word-by-word mode, and S2's segment finals (trimmed).
+    const SEGMENT_RUNS: [(&str, &str, usize, &[&str]); 2] = [
+        (
+            "de11_dictation_agent",
+            include_str!("../tests/fixtures/claude-segments/de11_dictation_agent.jsonl"),
+            99,
+            &[
+                "Also, ich möchte, dass du dir quasi die Einstellungsseite nochmal anschaust, weil da halt der Speichernknopf manchmal nicht reagiert, und zwar vor allem dann, wenn man vorher die Sprache umgestellt hat.",
+                "Schau dir bitte zuerst an, wo der Zustand gespeichert wird, also sozusagen die Stelle, an der das Formular seine Werte hält.",
+                "Ich glaube, da wird irgendwas doppelt gesetzt, aber sicher bin ich mir halt nicht.",
+                "Wenn du die Ursache gefunden hast, dann schreib erstmal einen Test, der rot ist, und dann machst du ihn grün, und bitte nicht einfach irgendwo eine Verzögerung einbauen, das ist quasi keine Lösung.",
+                "Und dann, also wenn das läuft.",
+                "Prüf bitte noch, ob das Fenster beim Schließen die Werte behält, weil das hatten wir sozusagen schon mal kaputt.",
+                "Kannst du mir am Ende kurz sagen, welche Dateien du geändert hast?",
+                "Und halt keine neuen Abhängigkeiten, das ist mir wichtig.",
+            ],
+        ),
+        (
+            "de12_dictation_note",
+            include_str!("../tests/fixtures/claude-segments/de12_dictation_note.jsonl"),
+            0,
+            &[
+                "Also, kurze Info zum Umzug der Abteilung, das wird jetzt doch erst im Frühjahr passieren, weil die neuen Räume halt noch nicht fertig sind und der Boden quasi nochmal gemacht werden muss.",
+                "Wir müssen bis Ende des Monats wissen, wer welche Möbel mitnehmen will, und zwar am besten in einer einfachen Liste.",
+                "Die Liste liegt sozusagen schon im gemeinsamen Ordner, ihr müsst halt nur eure Namen und die Sachen eintragen.",
+                "Ach so, und die Drucker bleiben hier, die werden nicht mitgenommen.",
+                "Wer braucht eigentlich noch einen zweiten Bildschirm?",
+                "Wenn jemand Fragen hat, dann einfach bei mir melden oder halt direkt bei der Hausverwaltung anrufen, die wissen da quasi besser Bescheid als ich, weil die das ja auch planen.",
+                "Ich schreibe nächste Woche nochmal eine Erinnerung, und dann sehen wir weiter.",
+            ],
+        ),
+    ];
+
+    /// Feeds a stored per-sentence run through the segment joining and the session's live path,
+    /// checking after every event that the window holds exactly what the session counts as typed.
+    /// Ends the dictation as `consume` does; returns the finals the session was given.
+    fn replay_segments(
+        name: &str,
+        run: &str,
+        out: &mut Output,
+        keyboard: &FakeKeyboard,
+        log: &Log,
+    ) -> Vec<String> {
+        let mut segments = Segments::default();
+        let mut current: StreamId = 0;
+        let mut finals = Vec::new();
+        let mut pass_on = |out: &mut Output, events: Vec<Event>| {
+            for event in events {
+                if let Event::Final(text) = &event {
+                    finals.push(text.clone());
+                }
+                take(out, event);
+                assert_eq!(
+                    keyboard.text(),
+                    out.typed,
+                    "{name}: window and typed text differ"
+                );
+            }
+        };
+        pass_on(out, segments.begin(current));
+        for line in run.lines() {
+            let entry: serde_json::Value = serde_json::from_str(line).unwrap();
+            let stream = || entry["stream"].as_u64().unwrap() as StreamId;
+            if let Some(spare) = entry["spare"].as_u64() {
+                segments.watch(spare as StreamId);
+            } else if let Some(discarded) = entry["discard"].as_u64() {
+                segments.forget(discarded as StreamId);
+            } else if let Some(raw) = entry["raw"].as_str() {
+                let events = server_text(&mut segments, stream(), raw);
+                pass_on(out, events);
+            } else if entry["closed"] == true {
+                let events = segments.end(stream());
+                pass_on(out, events);
+            } else if let Some(cut) = entry.get("cut") {
+                let from = cut["from"].as_u64().unwrap() as StreamId;
+                current = cut["to"].as_u64().unwrap() as StreamId;
+                segments.cut(from, cut["tee"] == true);
+                let events = segments.begin(current);
+                pass_on(out, events);
+            } else if entry["stop"] == true {
+                segments.cut(current, false);
+            }
+        }
+        pass_on(out, segments.end_all());
+        finish_with(out, &Settings::default(), log, TARGET_GRACE);
+        assert_eq!(
+            keyboard.text(),
+            out.typed,
+            "{name}: window and typed text differ at the end"
+        );
+        finals
+    }
+
+    fn joined(pieces: &[&str]) -> String {
+        pieces.iter().fold(String::new(), |mut text, piece| {
+            text.push_str(&join_piece(&text, piece));
+            text
+        })
+    }
+
+    #[test]
+    fn stored_sentence_streams_are_typed_word_by_word_and_each_sentence_corrected_once() {
+        for (name, run, s2_backspaces, s2_finals) in SEGMENT_RUNS {
+            let log = Log::default();
+            let keyboard = FakeKeyboard::new(&log);
+            let mut out = output(&keyboard, true, Provider::Claude, false).in_mode(LiveMode::Words);
+            let finals = replay_segments(name, run, &mut out, &keyboard, &log);
+            assert_eq!(
+                finals, s2_finals,
+                "{name}: the trimmed segment finals, in order"
+            );
+            assert_eq!(
+                keyboard.text(),
+                joined(s2_finals),
+                "{name}: the window ends on the joined segment finals"
+            );
+            assert_eq!(
+                keyboard.backspaces(),
+                s2_backspaces,
+                "{name}: Backspaces as counted in S2"
+            );
+        }
+    }
+
+    #[test]
+    fn stored_sentence_streams_in_the_sentences_mode_type_each_final_once_without_backspace() {
+        for (name, run, _, s2_finals) in SEGMENT_RUNS {
+            let log = Log::default();
+            let keyboard = FakeKeyboard::new(&log);
+            let mut out =
+                output(&keyboard, true, Provider::Claude, false).in_mode(LiveMode::Sentences);
+            replay_segments(name, run, &mut out, &keyboard, &log);
+            assert_eq!(keyboard.backspaces(), 0, "{name}: no Backspace");
+            let entries = entries(&log);
+            assert!(
+                entries.iter().all(|entry| entry.starts_with("type ")),
+                "{name}: only typing: {entries:?}"
+            );
+            // Typing goes out in batches of 32 characters; together the batches are the finals,
+            // each once and in order.
+            let typed: String = entries
+                .iter()
+                .map(|entry| &entry["type ".len()..])
+                .collect();
+            assert_eq!(typed, joined(s2_finals), "{name}");
+            assert_eq!(keyboard.text(), joined(s2_finals), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_sentences_mode_types_no_interim() {
+        let log = Log::default();
+        let keyboard = FakeKeyboard::new(&log);
+        let mut out = output(&keyboard, true, Provider::Claude, false).in_mode(LiveMode::Sentences);
+        interim(&mut out, "Hallo");
+        interim(&mut out, "Hallo Welt");
+        assert!(
+            entries(&log).is_empty(),
+            "an interim was typed: {:?}",
+            entries(&log)
+        );
+        assert_eq!(
+            out.interim, "Hallo Welt",
+            "the overlay still shows the interim"
+        );
+        take(&mut out, Event::Final("Hallo Welt.".to_owned()));
+        assert_eq!(entries(&log), ["type Hallo Welt."]);
+    }
 }

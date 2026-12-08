@@ -364,3 +364,471 @@ impl<T: Transport> Dictation<T> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+
+    use tokio::sync::mpsc::error::TryRecvError;
+
+    use crate::providers::claude::cut::{PAUSE_MS, TEE_WINDOW_MS};
+
+    /// 10 ms chunks of 16 kHz audio.
+    const CHUNK: usize = 160;
+
+    fn speech(ms: usize) -> Vec<Vec<i16>> {
+        let samples: Vec<i16> = (0..ms * 16)
+            .map(|i| if (i / 8) % 2 == 0 { 3_000 } else { -3_000 })
+            .collect();
+        samples.chunks(CHUNK).map(<[i16]>::to_vec).collect()
+    }
+
+    fn silence(ms: usize) -> Vec<Vec<i16>> {
+        vec![vec![0; CHUNK]; ms / 10]
+    }
+
+    /// A stream the dictation opened, as the fake transport keeps it; nothing goes to a network.
+    struct Opened {
+        id: StreamId,
+        input: UnboundedReceiver<StreamInput>,
+        events: StreamEvents,
+        /// What the stream received so far.
+        chunks: usize,
+        finished: bool,
+        /// The dictation dropped its end: the connection would be closed without a result.
+        dropped: bool,
+        /// Chunks received after `Finish` or none at all before being dropped are counted too.
+        chunks_after_finish: usize,
+    }
+
+    #[derive(Clone, Default)]
+    struct FakeTransport {
+        opened: Arc<Mutex<Vec<Opened>>>,
+    }
+
+    impl Transport for FakeTransport {
+        fn open(&self, id: StreamId, input: UnboundedReceiver<StreamInput>, events: StreamEvents) {
+            self.opened.lock().unwrap().push(Opened {
+                id,
+                input,
+                events,
+                chunks: 0,
+                finished: false,
+                dropped: false,
+                chunks_after_finish: 0,
+            });
+        }
+    }
+
+    struct Harness {
+        transport: FakeTransport,
+        audio: Option<UnboundedSender<Vec<i16>>>,
+        events: UnboundedReceiver<Event>,
+        task: tokio::task::JoinHandle<()>,
+        fed: usize,
+    }
+
+    /// Lets the dictation task handle everything that is queued.
+    async fn settle() {
+        for _ in 0..20 {
+            tokio::task::yield_now().await;
+        }
+    }
+
+    impl Harness {
+        async fn start(segmenting: bool) -> Self {
+            let transport = FakeTransport::default();
+            let (audio, audio_rx) = unbounded_channel();
+            let (event_tx, events) = unbounded_channel();
+            let task = tokio::spawn(run(transport.clone(), audio_rx, event_tx, segmenting));
+            settle().await;
+            Self {
+                transport,
+                audio: Some(audio),
+                events,
+                task,
+                fed: 0,
+            }
+        }
+
+        async fn feed(&mut self, chunks: Vec<Vec<i16>>) {
+            for chunk in chunks {
+                if let Some(audio) = &self.audio {
+                    audio.send(chunk).unwrap();
+                    self.fed += 1;
+                }
+                settle().await;
+            }
+            self.collect();
+        }
+
+        async fn stop(&mut self) {
+            self.audio = None;
+            settle().await;
+            self.collect();
+        }
+
+        async fn report(&mut self, id: StreamId, event: StreamEvent) {
+            {
+                let opened = self.transport.opened.lock().unwrap();
+                let stream = opened.iter().find(|stream| stream.id == id).unwrap();
+                stream.events.send((id, event)).unwrap();
+            }
+            settle().await;
+            self.collect();
+        }
+
+        async fn interim(&mut self, id: StreamId, text: &str) {
+            let text = text.to_owned();
+            self.report(
+                id,
+                StreamEvent::Text {
+                    text,
+                    is_final: false,
+                },
+            )
+            .await;
+        }
+
+        /// Takes what every stream received so far into its counters.
+        fn collect(&self) {
+            for stream in self.transport.opened.lock().unwrap().iter_mut() {
+                loop {
+                    match stream.input.try_recv() {
+                        Ok(StreamInput::Audio(_)) if stream.finished => {
+                            stream.chunks_after_finish += 1;
+                        }
+                        Ok(StreamInput::Audio(_)) => stream.chunks += 1,
+                        Ok(StreamInput::Finish) => stream.finished = true,
+                        Err(TryRecvError::Empty) => break,
+                        Err(TryRecvError::Disconnected) => {
+                            stream.dropped = true;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        fn opened(&self) -> Vec<StreamId> {
+            self.transport
+                .opened
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|stream| stream.id)
+                .collect()
+        }
+
+        /// (chunks, finished, dropped) of a stream.
+        fn stream(&self, id: StreamId) -> (usize, bool, bool) {
+            let opened = self.transport.opened.lock().unwrap();
+            let stream = opened.iter().find(|stream| stream.id == id).unwrap();
+            assert_eq!(
+                stream.chunks_after_finish, 0,
+                "stream {id} got audio after CloseStream"
+            );
+            (stream.chunks, stream.finished, stream.dropped)
+        }
+
+        fn events(&mut self) -> Vec<Event> {
+            let mut events = Vec::new();
+            while let Ok(event) = self.events.try_recv() {
+                events.push(event);
+            }
+            events
+        }
+
+        /// Calibration and a first sentence on stream `id`, with the spare `spare` connected.
+        async fn first_sentence(&mut self, id: StreamId, spare: StreamId, latest: &str) {
+            self.report(spare, StreamEvent::Connected).await;
+            self.feed(silence(200)).await;
+            self.feed(speech(1_000)).await;
+            self.interim(id, latest).await;
+        }
+    }
+
+    fn final_(text: &str) -> Event {
+        Event::Final(text.to_owned())
+    }
+
+    fn interim(text: &str) -> Event {
+        Event::Interim(text.to_owned())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_spare_is_opened_at_the_start_and_after_each_cut_and_each_ended_tee() {
+        let mut dictation = Harness::start(true).await;
+        assert_eq!(dictation.opened(), [0, 1], "the current stream and a spare");
+        dictation.first_sentence(0, 1, "Hallo Welt.").await;
+        dictation.feed(silence(PAUSE_MS as usize)).await;
+        assert!(dictation.stream(0).1, "the pause cut the first stream");
+        assert_eq!(dictation.opened(), [0, 1, 2], "a new spare after the cut");
+        dictation.report(2, StreamEvent::Connected).await;
+        dictation.feed(speech(1_000)).await;
+        dictation.interim(1, "Wie geht").await;
+        dictation
+            .feed(silence((PAUSE_MS + TEE_WINDOW_MS) as usize))
+            .await;
+        let (_, finished, dropped) = dictation.stream(2);
+        assert!(dropped && !finished, "the ended tee discarded the spare");
+        assert_eq!(
+            dictation.opened(),
+            [0, 1, 2, 3],
+            "a new spare after the ended tee"
+        );
+        assert!(!dictation.stream(1).1, "the current stream goes on");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn every_chunk_goes_to_one_current_stream_and_to_the_spare_during_a_tee() {
+        let mut dictation = Harness::start(true).await;
+        dictation.first_sentence(0, 1, "Hallo Welt").await;
+        dictation.feed(silence(PAUSE_MS as usize)).await;
+        assert_eq!(
+            dictation.stream(1).0,
+            0,
+            "no audio to the spare before the tee"
+        );
+        // The tee: the speaker goes on, then the first stream marks the sentence end.
+        dictation.feed(speech(200)).await;
+        assert_eq!(
+            dictation.stream(1).0,
+            20,
+            "the tee sends every chunk to the spare too"
+        );
+        dictation.interim(0, "Hallo Welt.").await;
+        dictation.feed(speech(10)).await;
+        let (first, finished, _) = dictation.stream(0);
+        assert!(finished, "the sentence end in the tee cut the first stream");
+        dictation.feed(speech(500)).await;
+        let (second, _, _) = dictation.stream(1);
+        let teed = 21;
+        assert_eq!(
+            first,
+            20 + 100 + 30 + teed,
+            "the first stream got everything up to the cut"
+        );
+        assert_eq!(
+            second,
+            teed + 50,
+            "the second stream got the tee and everything after it"
+        );
+        assert_eq!(
+            first + second - teed,
+            dictation.fed,
+            "every chunk went to exactly one current stream"
+        );
+        assert_eq!(
+            dictation.stream(2).0,
+            0,
+            "the new spare gets nothing outside a tee"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_discarded_spare_got_only_the_tee_and_the_current_stream_everything() {
+        let mut dictation = Harness::start(true).await;
+        dictation.first_sentence(0, 1, "Also,").await;
+        dictation
+            .feed(silence((PAUSE_MS + TEE_WINDOW_MS) as usize))
+            .await;
+        let (teed, _, dropped) = dictation.stream(1);
+        assert!(dropped);
+        assert_eq!(teed, (TEE_WINDOW_MS / 10) as usize);
+        assert_eq!(dictation.stream(0).0, dictation.fed);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn at_the_stop_the_spare_is_closed_and_the_end_waits_for_every_closing_stream() {
+        let mut dictation = Harness::start(true).await;
+        dictation.first_sentence(0, 1, "Eins.").await;
+        dictation.feed(silence(PAUSE_MS as usize)).await;
+        dictation.report(2, StreamEvent::Connected).await;
+        dictation.feed(speech(500)).await;
+        dictation.interim(1, "Zwei.").await;
+        dictation.stop().await;
+        let (chunks, finished, dropped) = dictation.stream(2);
+        assert_eq!(
+            (chunks, finished, dropped),
+            (0, false, true),
+            "the spare is closed without audio and without CloseStream"
+        );
+        assert!(
+            dictation.stream(0).1 && dictation.stream(1).1,
+            "both got CloseStream"
+        );
+        // The second stream answers first; the end still waits for the first.
+        dictation
+            .report(
+                1,
+                StreamEvent::Text {
+                    text: "Zwei.".to_owned(),
+                    is_final: true,
+                },
+            )
+            .await;
+        dictation.report(1, StreamEvent::Closed).await;
+        assert!(
+            !dictation.task.is_finished(),
+            "the first stream has not ended yet"
+        );
+        dictation
+            .report(
+                0,
+                StreamEvent::Text {
+                    text: "Eins.".to_owned(),
+                    is_final: true,
+                },
+            )
+            .await;
+        dictation.report(0, StreamEvent::Closed).await;
+        settle().await;
+        assert!(dictation.task.is_finished());
+        assert_eq!(
+            dictation.events(),
+            [interim("Eins."), final_("Eins."), final_("Zwei.")],
+            "the second segment, held back while the first was open, comes as its final"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_spare_that_fails_leaves_the_dictation_running_and_cutting_resumes_once_one_connects()
+    {
+        let mut dictation = Harness::start(true).await;
+        dictation
+            .report(1, StreamEvent::Failed("Connection lost.".to_owned()))
+            .await;
+        dictation.feed(silence(200)).await;
+        dictation.feed(speech(1_000)).await;
+        dictation.interim(0, "Hallo Welt.").await;
+        assert_eq!(
+            dictation.opened(),
+            [0, 1],
+            "a short wait before the next try"
+        );
+        tokio::time::sleep(SPARE_RETRY_WAIT).await;
+        settle().await;
+        // The new spare is not connected yet: no cut.
+        assert_eq!(dictation.opened(), [0, 1, 2]);
+        dictation.feed(silence(600)).await;
+        assert!(!dictation.stream(0).1, "no cut without a connected spare");
+        dictation.feed(speech(500)).await;
+        dictation.interim(0, "Hallo Welt. Wie geht's?").await;
+        dictation.report(2, StreamEvent::Connected).await;
+        dictation.feed(silence(PAUSE_MS as usize)).await;
+        assert!(
+            dictation.stream(0).1,
+            "the connected spare made the cut possible again"
+        );
+        assert!(
+            !dictation
+                .events()
+                .iter()
+                .any(|event| matches!(event, Event::Error(_))),
+            "a failed spare is no error of the dictation"
+        );
+        assert!(!dictation.task.is_finished());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_error_on_a_closing_stream_does_not_end_the_dictation_one_on_the_current_does() {
+        let mut dictation = Harness::start(true).await;
+        dictation.first_sentence(0, 1, "Hallo Welt.").await;
+        dictation.feed(silence(PAUSE_MS as usize)).await;
+        dictation
+            .report(0, StreamEvent::Failed("Server error.".to_owned()))
+            .await;
+        assert_eq!(
+            dictation.events(),
+            [interim("Hallo Welt."), final_("Hallo Welt.")]
+        );
+        dictation.feed(speech(100)).await;
+        assert_eq!(
+            dictation.stream(1).0,
+            10,
+            "the dictation goes on on the next stream"
+        );
+        dictation.interim(1, "Wie").await;
+        dictation
+            .report(1, StreamEvent::Failed("Connection lost.".to_owned()))
+            .await;
+        settle().await;
+        assert_eq!(
+            dictation.events(),
+            [
+                interim("Wie"),
+                Event::Error("Connection lost.".to_owned()),
+                final_("Wie")
+            ]
+        );
+        assert!(
+            dictation.task.is_finished(),
+            "the error on the current stream ended it"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_closing_stream_without_a_final_gives_its_trimmed_last_interim_after_the_timers() {
+        let mut dictation = Harness::start(true).await;
+        dictation.first_sentence(0, 1, "Hallo Welt").await;
+        dictation.feed(silence(PAUSE_MS as usize)).await;
+        dictation.feed(speech(100)).await;
+        dictation.interim(0, "Hallo Welt.").await;
+        dictation.feed(speech(10)).await;
+        assert!(dictation.stream(0).1, "cut during the tee");
+        dictation.interim(0, "Hallo Welt. Schau").await;
+        dictation.interim(1, "Schau").await;
+        assert_eq!(
+            dictation.events(),
+            [interim("Hallo Welt"), interim("Hallo Welt.")]
+        );
+        // No final and no close: the idle timer ends the wait.
+        tokio::time::sleep(FINALIZE_IDLE).await;
+        settle().await;
+        dictation.collect();
+        assert_eq!(
+            dictation.events(),
+            [final_("Hallo Welt."), interim("Schau")]
+        );
+        assert!(dictation.stream(0).2, "the stream that timed out is closed");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn with_segmenting_off_the_dictation_is_one_stream_without_a_spare() {
+        let mut dictation = Harness::start(false).await;
+        assert_eq!(dictation.opened(), [0], "one stream, no spare");
+        dictation.feed(silence(200)).await;
+        dictation.feed(speech(1_000)).await;
+        dictation.interim(0, "Hallo Welt.").await;
+        dictation.feed(silence(1_500)).await;
+        dictation.feed(speech(500)).await;
+        dictation.interim(0, "Hallo Welt. Wie geht's").await;
+        assert_eq!(dictation.opened(), [0], "no cut");
+        assert!(!dictation.stream(0).1);
+        dictation.stop().await;
+        assert_eq!(dictation.stream(0), (dictation.fed, true, false));
+        dictation
+            .report(
+                0,
+                StreamEvent::Text {
+                    text: "Hallo Welt. Wie geht's?".to_owned(),
+                    is_final: true,
+                },
+            )
+            .await;
+        dictation.report(0, StreamEvent::Closed).await;
+        settle().await;
+        assert!(dictation.task.is_finished());
+        assert_eq!(
+            dictation.events(),
+            [
+                interim("Hallo Welt."),
+                interim("Hallo Welt. Wie geht's"),
+                interim("Hallo Welt. Wie geht's?"),
+                final_("Hallo Welt. Wie geht's?")
+            ]
+        );
+    }
+}
