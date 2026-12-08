@@ -206,7 +206,7 @@ span.row-label { cursor: inherit; }
   text-overflow: ellipsis;
 }
 #route-kind { --swap-i: 1; }
-#language-hint { --swap-i: 2; }
+#language-hint, #liveMode-hint { --swap-i: 2; }
 
 /* Route text leaves with a blur and a fade and comes back sharpening in, row by row (settings.js). */
 .swap { transition: opacity var(--swap-out) var(--ease-in-out), filter var(--swap-out) var(--ease-in-out); }
