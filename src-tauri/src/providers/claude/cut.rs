@@ -71,15 +71,16 @@ impl CutRule {
         let sentence_ended = ends_sentence(latest);
         if let Some(tee) = self.tee {
             // `decided` stays as it is: still set if the pause that started the tee goes on, cleared
-            // if the speaker went on during the tee.
-            if sentence_ended && spare_ready {
-                self.tee = None;
-                self.speech_ms = tee.speech_ms;
-                return Some(Decision::Cut { tee: true });
-            }
+            // if the speaker went on during the tee. The window comes first: a mark first seen once
+            // it has passed ends the tee instead of cutting.
             if !spare_ready || self.elapsed_ms(tee.started) >= u64::from(TEE_WINDOW_MS) {
                 self.tee = None;
                 return Some(Decision::EndTee);
+            }
+            if sentence_ended {
+                self.tee = None;
+                self.speech_ms = tee.speech_ms;
+                return Some(Decision::Cut { tee: true });
             }
             return None;
         }
@@ -212,6 +213,30 @@ mod tests {
             [(10, Decision::Cut { tee: true })]
         );
         assert!(!rule.teeing());
+    }
+
+    #[test]
+    fn a_sentence_end_first_seen_after_the_window_ends_the_tee() {
+        let mut rule = after_speech(1_000);
+        feed(&mut rule, silence(PAUSE_MS), "Hallo Welt", true);
+        assert!(feed(&mut rule, silence(TEE_WINDOW_MS - 10), "Hallo Welt", true).is_empty());
+        // The mark comes with the chunk that reaches the window: too late, no cut.
+        assert_eq!(
+            feed(&mut rule, silence(10), "Hallo Welt.", true),
+            [(10, Decision::EndTee)]
+        );
+        assert!(!rule.teeing());
+    }
+
+    #[test]
+    fn a_sentence_end_seen_just_inside_the_window_still_cuts() {
+        let mut rule = after_speech(1_000);
+        feed(&mut rule, silence(PAUSE_MS), "Hallo Welt", true);
+        assert!(feed(&mut rule, silence(TEE_WINDOW_MS - 20), "Hallo Welt", true).is_empty());
+        assert_eq!(
+            feed(&mut rule, silence(10), "Hallo Welt.", true),
+            [(10, Decision::Cut { tee: true })]
+        );
     }
 
     #[test]
