@@ -233,6 +233,12 @@ Contrast (WCAG ratio): ready bars #8a8990 on the tile 5.22; recording bars on th
 finishing bars on the tile 6.35; the red tile against a dark taskbar #1c1c1c 3.01. The dark tile
 is nearly as dark as a dark taskbar (1.06), so there the ready icon reads as grey bars alone.
 
+A co-developer asked on 2026-12-08 for a switch for the tray icon and one for the pill, so that both, one or
+neither can be shown. The building agent chose the rest *(Vorschlag)*: both switches sit in
+"General" above "Start with Windows" and are on by default; the tray icon switch hides the icon
+completely (Windows' `NIS_HIDDEN`, the icon stays registered and keeps following the state); with
+the pill off, an error or a notice still brings the pill up, because errors must stay visible.
+
 ## References
 
 All in `.harness/runs/2026-12-05-ui-redesign/reference/` (captured 2026-12-05):

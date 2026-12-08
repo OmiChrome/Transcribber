@@ -1,5 +1,6 @@
 //! The tray icon shows the dictation state, and Windows is asked once to keep the icon in the
-//! visible part of the notification area instead of behind the "^" arrow.
+//! visible part of the notification area instead of behind the "^" arrow. A switch in the settings
+//! hides the icon.
 
 use std::path::Path;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -154,6 +155,25 @@ pub fn refresh_text(app: &AppHandle) {
     refresh(app);
 }
 
+/// Shows or hides the icon, at the start and when its switch changes. Windows keeps a hidden icon
+/// registered, so it still follows the phase and is right when it comes back; showing it asks
+/// Windows again to keep it next to the clock.
+pub fn set_shown(app: &AppHandle, shown: bool) {
+    let Some(tray) = app.tray_by_id(TRAY_ID) else {
+        eprintln!("tray icon not found");
+        return;
+    };
+    // tray-icon 0.27 always answers Ok here (it ignores what Windows returns), so a failed hide
+    // goes unnoticed; the check is for versions that report it.
+    if let Err(err) = tray.set_visible(shown) {
+        eprintln!("tray icon not shown or hidden: {err}");
+        return;
+    }
+    if shown {
+        keep_visible();
+    }
+}
+
 fn show(app: &AppHandle) {
     let Some(tray) = app.tray_by_id(TRAY_ID) else {
         return;
@@ -213,7 +233,8 @@ fn to_promote<'a>(entries: &'a [Entry], exe: &Path) -> Vec<&'a str> {
         .collect()
 }
 
-/// At every start, asks Windows to show the icon next to the clock. Runs in the background for
+/// At every start with the icon switched on, and when it is switched on again, asks Windows to
+/// show the icon next to the clock. Runs in the background for
 /// 10 s, because Windows writes the entry of a new icon only after the icon appears.
 pub fn keep_visible() {
     std::thread::spawn(|| {

@@ -45,7 +45,9 @@ including the installed Transcribber, had no `IsPromoted` value, and those icons
 
 ## What the app does
 
-At every start `tray::keep_visible` reads the entries every 500 ms for 10 s. Into each existing
+At every start with the switch „Symbol in der Taskleiste“ on (added 2026-12-08), and whenever it is
+switched on, `tray::keep_visible` reads the entries every 500 ms for 10 s. With the switch off the
+app hides the icon itself (`NIS_HIDDEN`) and writes nothing to the registry. Into each existing
 entry whose `ExecutablePath` is the running executable (compared without case) and that has no
 `IsPromoted` value, it writes 1. An entry with 0 stays hidden; a missing entry is never created.
 

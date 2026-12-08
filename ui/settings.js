@@ -258,6 +258,8 @@ function render() {
   renderLiveMode();
   byId("pressEnter").checked = settings.pressEnter;
   byId("copyToClipboard").checked = settings.copyToClipboard;
+  byId("showPill").checked = settings.showPill;
+  byId("showTrayIcon").checked = settings.showTrayIcon;
   byId("autostart").checked = settings.autostart;
   for (const slot of SLOT_NAMES) {
     if (capturing !== slot) renderKeys(slot, shortcutParts(slot));
@@ -648,6 +650,8 @@ byId("liveTyping").addEventListener("change", (event) => update({ liveTyping: ev
 byId("liveMode").addEventListener("change", (event) => update({ liveMode: event.target.value }));
 byId("pressEnter").addEventListener("change", (event) => update({ pressEnter: event.target.checked }));
 byId("copyToClipboard").addEventListener("change", (event) => update({ copyToClipboard: event.target.checked }));
+byId("showPill").addEventListener("change", (event) => update({ showPill: event.target.checked }));
+byId("showTrayIcon").addEventListener("change", (event) => update({ showTrayIcon: event.target.checked }));
 byId("autostart").addEventListener("change", (event) => update({ autostart: event.target.checked }));
 
 /* The content scrolls between the title bar and the dock and fades out at an edge only where more

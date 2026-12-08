@@ -167,9 +167,13 @@ fn save_settings(
         return Err(text("settings.saveFailed"));
     }
     let language = settings.app_language;
+    let tray_icon = settings.show_tray_icon;
     *lock(&state.settings) = settings;
     if previous.app_language != language {
         apply_language(&app, language);
+    }
+    if previous.show_tray_icon != tray_icon {
+        tray::set_shown(&app, tray_icon);
     }
     Ok(report)
 }
@@ -386,7 +390,6 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         builder = builder.icon(icon);
     }
     builder.build(app)?;
-    tray::keep_visible();
     Ok(())
 }
 
@@ -434,6 +437,7 @@ fn main() {
             // reach unmanaged state. The overlay is created up front so it appears instantly.
             build_window(app.handle(), "overlay")?;
             build_tray(app.handle())?;
+            tray::set_shown(app.handle(), saved.show_tray_icon);
             overlay::prepare(app.handle());
             // Keeps the Run entry pointing at the executable that is running now.
             if let Err(message) = sync_autostart(autostart_enabled) {

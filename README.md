@@ -66,7 +66,7 @@ Next to each route, the settings window shows whether a sign-in was found. Token
 
 ## Using it
 
-Click into the window you want to write in, press the shortcut and talk. Press it again when you are done. The pill at the bottom of the screen shows the level of your voice, the recognised text and what is happening ("Listening", "Finishing", "Done" or an error). It never takes the focus and disappears shortly after the text is typed.
+Click into the window you want to write in, press the shortcut and talk. Press it again when you are done. The pill at the bottom of the screen shows the level of your voice, the recognised text and what is happening ("Listening", "Finishing", "Done" or an error). It never takes the focus and disappears shortly after the text is typed. You can switch it off under "Pill while dictating".
 
 ### The shortcut
 
@@ -101,11 +101,13 @@ On the Codex route each section is typed once it is recognised and is never corr
 | "Type" ("Tippen") | Claude route with "Type while speaking" on. "Word by word" ("Wort für Wort", the default): words are typed as they are recognised and each sentence is corrected once Claude has finished it. "Sentence by sentence" ("Satz für Satz"): each sentence is typed once, when it is finished. Inactive otherwise. |
 | "Press Enter when done" ("Zum Schluss Enter drücken") | Presses Enter after the text, which sends a chat message or runs a terminal command. Off by default. If you are in another window then, it waits for you to come back like the typing does; if you don't, Enter is not pressed and the pill says so. |
 | "Copy to clipboard" ("In die Zwischenablage kopieren") | Off by default. On: when a dictation ends, after the typing and the Enter, the whole recognised text is also put into the clipboard once, including text that could not be typed. The text is still typed, never pasted. Windows may keep the copied text in its clipboard history (Win+V). If another app holds the clipboard, the pill says the text was not copied. |
+| "Pill while dictating" ("Anzeige beim Diktieren") | On by default. Off: dictations run without the pill at the bottom of the screen. An error or a notice such as "Switch back to the window" still brings it up, and it then stays until that dictation ends. A change applies from the next dictation. |
+| "Tray icon" ("Symbol in der Taskleiste") | On by default. Off: the icon disappears from the taskbar, also from behind the "^" arrow, and with it the tray menu. To open the settings then, start Transcribber again, for example from the Start menu. To quit Transcribber, switch the icon on again and use its menu. |
 | "Start with Windows" ("Mit Windows starten") | Starts Transcribber when you sign in to Windows. On by default. |
 
 ### Tray
 
-The tray icon shows whether you are dictating: grey bars when nothing runs, a red icon while it records, and the usual orange icon while the last words are still being typed. Hovering over it says the same. At its start Transcribber asks Windows to show the icon next to the clock instead of behind the "^" arrow; if you hide it under Windows Settings › Personalization › Taskbar › Other system tray icons, it stays hidden.
+The tray icon shows whether you are dictating: grey bars when nothing runs, a red icon while it records, and the usual orange icon while the last words are still being typed. Hovering over it says the same. At its start Transcribber asks Windows to show the icon next to the clock instead of behind the "^" arrow; if you hide it under Windows Settings › Personalization › Taskbar › Other system tray icons, it stays hidden. The switch "Tray icon" in the settings removes it from the taskbar completely.
 
 A left click on the tray icon opens the settings. The right-click menu starts and stops a dictation, opens the settings and quits the app. Closing the settings window keeps Transcribber running in the tray. Starting Transcribber a second time opens the settings of the copy that is already running.
 

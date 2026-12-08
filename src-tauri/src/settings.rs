@@ -83,6 +83,11 @@ pub struct Settings {
     pub copy_to_clipboard: bool,
     /// Start with Windows (Run entry in the registry).
     pub autostart: bool,
+    /// Show the pill at the bottom of the screen during a dictation. Off, it still comes up for a
+    /// view the user has to see: an error or a notice.
+    pub show_pill: bool,
+    /// Show the tray icon. Off, starting Transcribber again opens the settings.
+    pub show_tray_icon: bool,
 }
 
 impl Default for Settings {
@@ -100,6 +105,8 @@ impl Default for Settings {
             press_enter: false,
             copy_to_clipboard: false,
             autostart: true,
+            show_pill: true,
+            show_tray_icon: true,
         }
     }
 }
@@ -303,6 +310,8 @@ mod tests {
             press_enter: true,
             copy_to_clipboard: true,
             autostart: false,
+            show_pill: true,
+            show_tray_icon: true,
         };
         save(&dir, &settings).unwrap();
         assert_eq!(load(&dir), settings);
@@ -355,6 +364,8 @@ mod tests {
                 press_enter: true,
                 copy_to_clipboard: false,
                 autostart: false,
+                show_pill: true,
+                show_tray_icon: true,
             }
         );
         let _ = fs::remove_dir_all(&dir);
@@ -418,6 +429,8 @@ mod tests {
                 press_enter: true,
                 copy_to_clipboard: false,
                 autostart: false,
+                show_pill: true,
+                show_tray_icon: true,
             }
         );
         assert!(
@@ -481,6 +494,8 @@ mod tests {
                 press_enter: true,
                 copy_to_clipboard: true,
                 autostart: false,
+                show_pill: true,
+                show_tray_icon: true,
             }
         );
         assert_eq!(
@@ -661,6 +676,8 @@ mod tests {
                 press_enter: true,
                 copy_to_clipboard: true,
                 autostart: false,
+                show_pill: true,
+                show_tray_icon: true,
             }
         );
         assert_eq!(Settings::default().live_mode, LiveMode::Words);
@@ -703,6 +720,33 @@ mod tests {
             assert_eq!(loaded.provider, Provider::Codex, "{value}");
             assert_eq!(loaded.hotkey, "F9", "{value}");
         }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_file_from_before_the_display_switches_shows_pill_and_tray_icon() {
+        let old: Settings =
+            serde_json::from_str(r#"{"provider":"codex","autostart":false}"#).unwrap();
+        assert!(old.show_pill);
+        assert!(old.show_tray_icon);
+        let pill_off: Settings = serde_json::from_str(r#"{"showPill":false}"#).unwrap();
+        assert!(!pill_off.show_pill);
+        assert!(pill_off.show_tray_icon);
+    }
+
+    #[test]
+    fn both_display_switches_off_survive_save_and_load() {
+        let dir = temp_dir("display");
+        let settings = Settings {
+            show_pill: false,
+            show_tray_icon: false,
+            ..Settings::default()
+        };
+        save(&dir, &settings).unwrap();
+        let json = fs::read_to_string(file_path(&dir)).unwrap();
+        assert!(json.contains("\"showPill\": false"), "{json}");
+        assert!(json.contains("\"showTrayIcon\": false"), "{json}");
+        assert_eq!(load(&dir), settings);
         let _ = fs::remove_dir_all(&dir);
     }
 }

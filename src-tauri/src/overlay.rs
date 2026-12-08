@@ -5,7 +5,7 @@
 //! its shadow and its widening in CSS (ui/overlay.css). The whole window takes no clicks, so its
 //! transparent area never blocks the window below.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use serde::Serialize;
@@ -37,6 +37,8 @@ const KEEP_ON_TOP_EVERY: Duration = Duration::from_millis(250);
 
 /// Counts every show and hide; what one show started stops once it changes.
 static SHOWINGS: AtomicU64 = AtomicU64::new(0);
+/// Whether the last call was a show (true) or a hide.
+static SHOWN: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -78,6 +80,12 @@ impl View {
     pub fn with_notice(mut self, notice: Option<&'static str>) -> Self {
         self.notice = notice;
         self
+    }
+
+    /// Whether the user has to see this view: an error, or a notice such as the wait for the
+    /// target window. It brings the pill up even when the pill is switched off.
+    pub fn needs_user(&self) -> bool {
+        self.phase == "error" || self.notice.is_some()
     }
 
     pub fn error(provider: Provider, message: String, untyped: Option<String>) -> Self {
@@ -213,6 +221,7 @@ fn on_main_thread(app: &AppHandle, job: impl FnOnce(&WebviewWindow) + Send + 'st
 /// Shows the overlay on top of every other window without stealing the focus (Tauri's own show()
 /// would activate the window), and keeps it on top while it is visible.
 pub fn show(app: &AppHandle) {
+    SHOWN.store(true, Ordering::SeqCst);
     let showing = SHOWINGS.fetch_add(1, Ordering::SeqCst) + 1;
     on_main_thread(app, |window| {
         place(window, Anchor::ActiveWindow);
@@ -298,7 +307,13 @@ fn keep_on_top(app: AppHandle, showing: u64) {
     }
 }
 
+/// Whether the pill is shown or about to be: the last call was `show`, not `hide`.
+pub fn is_shown() -> bool {
+    SHOWN.load(Ordering::SeqCst)
+}
+
 pub fn hide(app: &AppHandle) {
+    SHOWN.store(false, Ordering::SeqCst);
     let hiding = SHOWINGS.fetch_add(1, Ordering::SeqCst) + 1;
     on_main_thread(app, move |window| {
         // A show that ran on the main thread before this queued hide belongs to a new dictation.
@@ -326,6 +341,20 @@ pub fn emit_level(app: &AppHandle, level: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn errors_and_notices_need_the_user_and_the_normal_course_does_not() {
+        let error = View::error(Provider::Claude, "Keine Verbindung".to_owned(), None);
+        assert!(error.needs_user());
+        let waiting =
+            View::new("finishing", Provider::Codex).with_notice(Some("overlay.switchBack"));
+        assert!(waiting.needs_user());
+        for phase in ["listening", "finishing", "done"] {
+            let view =
+                View::new(phase, Provider::Claude).with_text("Hallo".to_owned(), "Welt".to_owned());
+            assert!(!view.needs_user(), "{phase}");
+        }
+    }
     use windows_sys::Win32::UI::WindowsAndMessaging::{WS_EX_LAYERED, WS_EX_TRANSPARENT};
 
     const TOKENS: &str = include_str!("../../ui/tokens.css");

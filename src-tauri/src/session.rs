@@ -129,11 +129,19 @@ fn start(app: AppHandle, target: Option<WindowId>, key: Hotkey) {
     let settings = lock(&state.settings).clone();
     let dry_run = state.dry_run;
     let provider = settings.provider;
-    overlay::emit(
-        &app,
-        View::new("listening", provider).with_text(String::new(), String::new()),
-    );
-    overlay::show(&app);
+    let listening = View::new("listening", provider).with_text(String::new(), String::new());
+    match pill_at_start(settings.show_pill, overlay::is_shown()) {
+        PillAtStart::Show => {
+            overlay::emit(&app, listening);
+            overlay::show(&app);
+        }
+        // Hidden first, so the last error does not turn into an empty pill before it goes.
+        PillAtStart::Hide => {
+            overlay::hide(&app);
+            overlay::emit(&app, listening);
+        }
+        PillAtStart::Leave => overlay::emit(&app, listening),
+    }
 
     let (audio_tx, audio_rx) = mpsc::unbounded_channel();
     let (event_tx, event_rx) = mpsc::unbounded_channel();
@@ -584,7 +592,7 @@ async fn consume(
         let view = View::new(phase_name(&app), provider)
             .with_text(tail(&out.committed, OVERLAY_TAIL), out.interim.clone())
             .with_notice(notice);
-        overlay::emit(&app, view);
+        present(&app, view);
     }
 
     stop_capture(&app);
@@ -715,7 +723,41 @@ fn show_waiting(app: &AppHandle, provider: Provider, out: &Output) {
     let view = View::new("finishing", provider)
         .with_text(tail(&out.committed, OVERLAY_TAIL), String::new())
         .with_notice(Some(out.waiting_notice()));
+    present(app, view);
+}
+
+/// What the pill does when a dictation starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PillAtStart {
+    Show,
+    /// Switched off, but the error of the last dictation is still up.
+    Hide,
+    Leave,
+}
+
+fn pill_at_start(show_pill: bool, shown: bool) -> PillAtStart {
+    if show_pill {
+        PillAtStart::Show
+    } else if shown {
+        PillAtStart::Hide
+    } else {
+        PillAtStart::Leave
+    }
+}
+
+/// Whether a view brings the pill up: one the user has to see, while the pill is not up.
+fn brings_up(view: &View, shown: bool) -> bool {
+    view.needs_user() && !shown
+}
+
+/// Sends a view to the pill. A view the user has to see (an error or a notice) brings the pill up
+/// when it is switched off; it then stays up until the dictation ends.
+fn present(app: &AppHandle, view: View) {
+    let bring_up = brings_up(&view, overlay::is_shown());
     overlay::emit(app, view);
+    if bring_up {
+        overlay::show(app);
+    }
 }
 
 /// Ends the session, shows the result or the error briefly, then hides the overlay
@@ -746,7 +788,7 @@ async fn finish(
         ),
     };
     // Emit before going idle, so a new session's first view always arrives after this one.
-    overlay::emit(&app, view);
+    present(&app, view);
     *lock(&app.state::<AppState>().phase) = Phase::Idle;
     tray::refresh(&app);
     tokio::time::sleep(linger).await;
@@ -778,6 +820,28 @@ pub fn tail(text: &str, max_chars: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_pill_shows_at_the_start_only_when_switched_on() {
+        assert_eq!(pill_at_start(true, false), PillAtStart::Show);
+        assert_eq!(pill_at_start(true, true), PillAtStart::Show);
+        // The error of the last dictation is still up: it goes, this dictation runs without it.
+        assert_eq!(pill_at_start(false, true), PillAtStart::Hide);
+        assert_eq!(pill_at_start(false, false), PillAtStart::Leave);
+    }
+
+    #[test]
+    fn an_error_or_a_notice_brings_a_hidden_pill_up_and_nothing_else_does() {
+        let error = View::error(Provider::Claude, "Keine Verbindung".to_owned(), None);
+        assert!(brings_up(&error, false));
+        assert!(!brings_up(&error, true));
+        let waiting =
+            View::new("finishing", Provider::Codex).with_notice(Some("overlay.switchBack"));
+        assert!(brings_up(&waiting, false));
+        let live =
+            View::new("listening", Provider::Claude).with_text("Hallo".to_owned(), String::new());
+        assert!(!brings_up(&live, false));
+    }
     use std::sync::{Arc, Mutex};
 
     type Log = Arc<Mutex<Vec<String>>>;
