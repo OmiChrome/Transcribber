@@ -368,6 +368,7 @@ impl<T: Transport> Dictation<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::ops::Range;
     use std::sync::{Arc, Mutex};
 
     use tokio::sync::mpsc::error::TryRecvError;
@@ -388,18 +389,38 @@ mod tests {
         vec![vec![0; CHUNK]; ms / 10]
     }
 
+    /// Every chunk the harness feeds carries its number in its first two samples (a few units, far
+    /// below what counts as speech), so a stream's record is the exact numbers it received and a
+    /// chunk replaced by a copy of another shows.
+    fn tagged(mut chunk: Vec<i16>, tag: usize) -> Vec<i16> {
+        assert!(tag < 1 << 12, "too many chunks to number");
+        chunk[0] += (tag & 63) as i16;
+        chunk[1] += (tag >> 6) as i16;
+        chunk
+    }
+
+    /// The number of a chunk made by `tagged`; its third sample is the unchanged level.
+    fn tag_of(chunk: &[i16]) -> usize {
+        let level = chunk[2];
+        (chunk[0] - level) as usize + (((chunk[1] - level) as usize) << 6)
+    }
+
+    fn chunks(range: Range<usize>) -> Vec<usize> {
+        range.collect()
+    }
+
     /// A stream the dictation opened, as the fake transport keeps it; nothing goes to a network.
     struct Opened {
         id: StreamId,
         input: UnboundedReceiver<StreamInput>,
         events: StreamEvents,
-        /// What the stream received so far.
-        chunks: usize,
+        /// The numbers of the chunks the stream received before CloseStream, in order.
+        received: Vec<usize>,
         finished: bool,
         /// The dictation dropped its end: the connection would be closed without a result.
         dropped: bool,
-        /// Chunks received after `Finish` or none at all before being dropped are counted too.
-        chunks_after_finish: usize,
+        /// Chunks received after CloseStream; there must be none.
+        after_finish: Vec<usize>,
     }
 
     #[derive(Clone, Default)]
@@ -413,10 +434,10 @@ mod tests {
                 id,
                 input,
                 events,
-                chunks: 0,
+                received: Vec::new(),
                 finished: false,
                 dropped: false,
-                chunks_after_finish: 0,
+                after_finish: Vec::new(),
             });
         }
     }
@@ -452,12 +473,17 @@ mod tests {
             }
         }
 
+        /// Queues the next chunk, numbered, without letting the dictation handle it yet.
+        fn push(&mut self, chunk: Vec<i16>) {
+            if let Some(audio) = &self.audio {
+                audio.send(tagged(chunk, self.fed)).unwrap();
+                self.fed += 1;
+            }
+        }
+
         async fn feed(&mut self, chunks: Vec<Vec<i16>>) {
             for chunk in chunks {
-                if let Some(audio) = &self.audio {
-                    audio.send(chunk).unwrap();
-                    self.fed += 1;
-                }
+                self.push(chunk);
                 settle().await;
             }
             self.collect();
@@ -469,12 +495,15 @@ mod tests {
             self.collect();
         }
 
+        /// Queues an event of stream `id` without letting the dictation handle it yet.
+        fn queue(&self, id: StreamId, event: StreamEvent) {
+            let opened = self.transport.opened.lock().unwrap();
+            let stream = opened.iter().find(|stream| stream.id == id).unwrap();
+            stream.events.send((id, event)).unwrap();
+        }
+
         async fn report(&mut self, id: StreamId, event: StreamEvent) {
-            {
-                let opened = self.transport.opened.lock().unwrap();
-                let stream = opened.iter().find(|stream| stream.id == id).unwrap();
-                stream.events.send((id, event)).unwrap();
-            }
+            self.queue(id, event);
             settle().await;
             self.collect();
         }
@@ -491,15 +520,15 @@ mod tests {
             .await;
         }
 
-        /// Takes what every stream received so far into its counters.
+        /// Takes what every stream received so far into its record.
         fn collect(&self) {
             for stream in self.transport.opened.lock().unwrap().iter_mut() {
                 loop {
                     match stream.input.try_recv() {
-                        Ok(StreamInput::Audio(_)) if stream.finished => {
-                            stream.chunks_after_finish += 1;
+                        Ok(StreamInput::Audio(chunk)) if stream.finished => {
+                            stream.after_finish.push(tag_of(&chunk));
                         }
-                        Ok(StreamInput::Audio(_)) => stream.chunks += 1,
+                        Ok(StreamInput::Audio(chunk)) => stream.received.push(tag_of(&chunk)),
                         Ok(StreamInput::Finish) => stream.finished = true,
                         Err(TryRecvError::Empty) => break,
                         Err(TryRecvError::Disconnected) => {
@@ -521,15 +550,23 @@ mod tests {
                 .collect()
         }
 
-        /// (chunks, finished, dropped) of a stream.
-        fn stream(&self, id: StreamId) -> (usize, bool, bool) {
+        /// The numbers of the chunks stream `id` received, in order.
+        fn received(&self, id: StreamId) -> Vec<usize> {
             let opened = self.transport.opened.lock().unwrap();
             let stream = opened.iter().find(|stream| stream.id == id).unwrap();
             assert_eq!(
-                stream.chunks_after_finish, 0,
+                stream.after_finish,
+                Vec::<usize>::new(),
                 "stream {id} got audio after CloseStream"
             );
-            (stream.chunks, stream.finished, stream.dropped)
+            stream.received.clone()
+        }
+
+        /// (finished, dropped) of a stream.
+        fn state(&self, id: StreamId) -> (bool, bool) {
+            let opened = self.transport.opened.lock().unwrap();
+            let stream = opened.iter().find(|stream| stream.id == id).unwrap();
+            (stream.finished, stream.dropped)
         }
 
         fn events(&mut self) -> Vec<Event> {
@@ -540,7 +577,8 @@ mod tests {
             events
         }
 
-        /// Calibration and a first sentence on stream `id`, with the spare `spare` connected.
+        /// Calibration and a first sentence on stream `id` (chunks 0 to 119), with the spare
+        /// `spare` connected.
         async fn first_sentence(&mut self, id: StreamId, spare: StreamId, latest: &str) {
             self.report(spare, StreamEvent::Connected).await;
             self.feed(silence(200)).await;
@@ -557,13 +595,20 @@ mod tests {
         Event::Interim(text.to_owned())
     }
 
+    fn text_final(text: &str) -> StreamEvent {
+        StreamEvent::Text {
+            text: text.to_owned(),
+            is_final: true,
+        }
+    }
+
     #[tokio::test(start_paused = true)]
     async fn a_spare_is_opened_at_the_start_and_after_each_cut_and_each_ended_tee() {
         let mut dictation = Harness::start(true).await;
         assert_eq!(dictation.opened(), [0, 1], "the current stream and a spare");
         dictation.first_sentence(0, 1, "Hallo Welt.").await;
         dictation.feed(silence(PAUSE_MS as usize)).await;
-        assert!(dictation.stream(0).1, "the pause cut the first stream");
+        assert!(dictation.state(0).0, "the pause cut the first stream");
         assert_eq!(dictation.opened(), [0, 1, 2], "a new spare after the cut");
         dictation.report(2, StreamEvent::Connected).await;
         dictation.feed(speech(1_000)).await;
@@ -571,58 +616,58 @@ mod tests {
         dictation
             .feed(silence((PAUSE_MS + TEE_WINDOW_MS) as usize))
             .await;
-        let (_, finished, dropped) = dictation.stream(2);
-        assert!(dropped && !finished, "the ended tee discarded the spare");
+        assert_eq!(
+            dictation.state(2),
+            (false, true),
+            "the ended tee discarded the spare"
+        );
         assert_eq!(
             dictation.opened(),
             [0, 1, 2, 3],
             "a new spare after the ended tee"
         );
-        assert!(!dictation.stream(1).1, "the current stream goes on");
+        assert!(!dictation.state(1).0, "the current stream goes on");
     }
 
     #[tokio::test(start_paused = true)]
     async fn every_chunk_goes_to_one_current_stream_and_to_the_spare_during_a_tee() {
         let mut dictation = Harness::start(true).await;
         dictation.first_sentence(0, 1, "Hallo Welt").await;
+        // Chunks 120 to 149: the pause; the tee starts with chunk 149.
         dictation.feed(silence(PAUSE_MS as usize)).await;
         assert_eq!(
-            dictation.stream(1).0,
-            0,
+            dictation.received(1),
+            chunks(0..0),
             "no audio to the spare before the tee"
         );
-        // The tee: the speaker goes on, then the first stream marks the sentence end.
+        // The tee: the speaker goes on (150 to 169), then the first stream marks the sentence end,
+        // and chunk 170 cuts.
         dictation.feed(speech(200)).await;
         assert_eq!(
-            dictation.stream(1).0,
-            20,
+            dictation.received(1),
+            chunks(150..170),
             "the tee sends every chunk to the spare too"
         );
         dictation.interim(0, "Hallo Welt.").await;
         dictation.feed(speech(10)).await;
-        let (first, finished, _) = dictation.stream(0);
-        assert!(finished, "the sentence end in the tee cut the first stream");
+        assert!(
+            dictation.state(0).0,
+            "the sentence end in the tee cut the first stream"
+        );
         dictation.feed(speech(500)).await;
-        let (second, _, _) = dictation.stream(1);
-        let teed = 21;
         assert_eq!(
-            first,
-            20 + 100 + 30 + teed,
-            "the first stream got everything up to the cut"
+            dictation.received(0),
+            chunks(0..171),
+            "the first stream got everything up to the cut, each chunk once and in order"
         );
         assert_eq!(
-            second,
-            teed + 50,
+            dictation.received(1),
+            chunks(150..221),
             "the second stream got the tee and everything after it"
         );
         assert_eq!(
-            first + second - teed,
-            dictation.fed,
-            "every chunk went to exactly one current stream"
-        );
-        assert_eq!(
-            dictation.stream(2).0,
-            0,
+            dictation.received(2),
+            chunks(0..0),
             "the new spare gets nothing outside a tee"
         );
     }
@@ -634,10 +679,12 @@ mod tests {
         dictation
             .feed(silence((PAUSE_MS + TEE_WINDOW_MS) as usize))
             .await;
-        let (teed, _, dropped) = dictation.stream(1);
-        assert!(dropped);
-        assert_eq!(teed, (TEE_WINDOW_MS / 10) as usize);
-        assert_eq!(dictation.stream(0).0, dictation.fed);
+        assert!(dictation.state(1).1, "the spare was discarded");
+        assert_eq!(
+            dictation.received(1),
+            chunks(150..150 + (TEE_WINDOW_MS / 10) as usize)
+        );
+        assert_eq!(dictation.received(0), chunks(0..dictation.fed));
     }
 
     #[tokio::test(start_paused = true)]
@@ -649,40 +696,34 @@ mod tests {
         dictation.feed(speech(500)).await;
         dictation.interim(1, "Zwei.").await;
         dictation.stop().await;
-        let (chunks, finished, dropped) = dictation.stream(2);
+        assert_eq!(dictation.received(2), chunks(0..0));
         assert_eq!(
-            (chunks, finished, dropped),
-            (0, false, true),
+            dictation.state(2),
+            (false, true),
             "the spare is closed without audio and without CloseStream"
         );
+        assert_eq!(
+            dictation.received(0),
+            chunks(0..150),
+            "the first stream, cut at chunk 149"
+        );
+        assert_eq!(
+            dictation.received(1),
+            chunks(150..200),
+            "the second stream, up to the stop"
+        );
         assert!(
-            dictation.stream(0).1 && dictation.stream(1).1,
+            dictation.state(0).0 && dictation.state(1).0,
             "both got CloseStream"
         );
         // The second stream answers first; the end still waits for the first.
-        dictation
-            .report(
-                1,
-                StreamEvent::Text {
-                    text: "Zwei.".to_owned(),
-                    is_final: true,
-                },
-            )
-            .await;
+        dictation.report(1, text_final("Zwei.")).await;
         dictation.report(1, StreamEvent::Closed).await;
         assert!(
             !dictation.task.is_finished(),
             "the first stream has not ended yet"
         );
-        dictation
-            .report(
-                0,
-                StreamEvent::Text {
-                    text: "Eins.".to_owned(),
-                    is_final: true,
-                },
-            )
-            .await;
+        dictation.report(0, text_final("Eins.")).await;
         dictation.report(0, StreamEvent::Closed).await;
         settle().await;
         assert!(dictation.task.is_finished());
@@ -713,15 +754,22 @@ mod tests {
         // The new spare is not connected yet: no cut.
         assert_eq!(dictation.opened(), [0, 1, 2]);
         dictation.feed(silence(600)).await;
-        assert!(!dictation.stream(0).1, "no cut without a connected spare");
+        assert!(!dictation.state(0).0, "no cut without a connected spare");
         dictation.feed(speech(500)).await;
         dictation.interim(0, "Hallo Welt. Wie geht's?").await;
         dictation.report(2, StreamEvent::Connected).await;
         dictation.feed(silence(PAUSE_MS as usize)).await;
         assert!(
-            dictation.stream(0).1,
+            dictation.state(0).0,
             "the connected spare made the cut possible again"
         );
+        assert_eq!(dictation.received(0), chunks(0..260), "cut at chunk 259");
+        assert_eq!(
+            dictation.received(1),
+            chunks(0..0),
+            "the failed spare got nothing"
+        );
+        assert_eq!(dictation.received(2), chunks(0..0), "no tee before the cut");
         assert!(
             !dictation
                 .events()
@@ -745,9 +793,10 @@ mod tests {
             [interim("Hallo Welt."), final_("Hallo Welt.")]
         );
         dictation.feed(speech(100)).await;
+        assert_eq!(dictation.received(0), chunks(0..150));
         assert_eq!(
-            dictation.stream(1).0,
-            10,
+            dictation.received(1),
+            chunks(150..160),
             "the dictation goes on on the next stream"
         );
         dictation.interim(1, "Wie").await;
@@ -777,7 +826,9 @@ mod tests {
         dictation.feed(speech(100)).await;
         dictation.interim(0, "Hallo Welt.").await;
         dictation.feed(speech(10)).await;
-        assert!(dictation.stream(0).1, "cut during the tee");
+        assert!(dictation.state(0).0, "cut during the tee");
+        assert_eq!(dictation.received(0), chunks(0..161));
+        assert_eq!(dictation.received(1), chunks(150..161));
         dictation.interim(0, "Hallo Welt. Schau").await;
         dictation.interim(1, "Schau").await;
         assert_eq!(
@@ -792,7 +843,7 @@ mod tests {
             dictation.events(),
             [final_("Hallo Welt."), interim("Schau")]
         );
-        assert!(dictation.stream(0).2, "the stream that timed out is closed");
+        assert!(dictation.state(0).1, "the stream that timed out is closed");
     }
 
     #[tokio::test(start_paused = true)]
@@ -806,17 +857,12 @@ mod tests {
         dictation.feed(speech(500)).await;
         dictation.interim(0, "Hallo Welt. Wie geht's").await;
         assert_eq!(dictation.opened(), [0], "no cut");
-        assert!(!dictation.stream(0).1);
+        assert!(!dictation.state(0).0);
         dictation.stop().await;
-        assert_eq!(dictation.stream(0), (dictation.fed, true, false));
+        assert_eq!(dictation.received(0), chunks(0..dictation.fed));
+        assert_eq!(dictation.state(0), (true, false));
         dictation
-            .report(
-                0,
-                StreamEvent::Text {
-                    text: "Hallo Welt. Wie geht's?".to_owned(),
-                    is_final: true,
-                },
-            )
+            .report(0, text_final("Hallo Welt. Wie geht's?"))
             .await;
         dictation.report(0, StreamEvent::Closed).await;
         settle().await;
