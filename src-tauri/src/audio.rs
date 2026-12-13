@@ -442,8 +442,10 @@ mod tests {
                 .expect("the WAV of a dictation with a second of audio must exist");
             let data = u32::from_le_bytes(wav[40..44].try_into().unwrap()) as usize;
             let samples: Vec<i16> = wav[44..]
-                .chunks_exact(2)
-                .map(|pair| i16::from_le_bytes([pair[0], pair[1]]))
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|pair| i16::from_le_bytes(*pair))
                 .collect();
             assert_eq!(
                 samples,
