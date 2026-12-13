@@ -5,9 +5,9 @@
 >
 > Transcribber is not made, endorsed or supported by Anthropic or OpenAI. It reads the login token of your Claude Code or Codex CLI, sends it with each request to private, undocumented endpoints that those tools use for their own voice input, and identifies itself with the official clients' headers, so to the services the requests look like they come from Claude Code or the Codex CLI.
 >
-> The Claude Code documentation ([Legal and compliance, "Authentication and credential use"](https://code.claude.com/docs/en/legal-and-compliance)) says: "Anthropic does not permit third-party developers to offer Claude.ai login into their own applications, or to route requests through Free, Pro, Max, or Ultra plan credentials on behalf of their users." It also says that "developers may not collect, store, or intermediate Claude.ai credentials or session tokens" and that "Anthropic reserves the right to take measures to enforce these restrictions and may do so without prior notice." Whether OpenAI's terms allow the Codex route has not been checked. Possible results include a suspended or banned account, and either route can stop working at any time.
+> The Claude Code documentation ([Legal and compliance, "Authentication and credential use"](https://code.claude.com/docs/en/legal-and-compliance)) says: "Anthropic does not permit third-party developers to offer Claude.ai login into their own applications, or to route requests through Free, Pro, Max, or Ultra plan credentials on behalf of their users." It also says that "developers may not collect, store, or intermediate Claude.ai credentials or session tokens" and that "Anthropic reserves the right to take measures to enforce these restrictions and may do so without prior notice." Claude's help centre ([Log in to your Claude account](https://support.claude.com/en/articles/13189465-logging-in-to-your-claude-account)) adds: "Use of third-party tools that misrepresent their identity to Anthropic's servers [...] is prohibited". Sending the official headers is exactly that. OpenAI's help centre ([Using your ChatGPT plan in other apps and sites](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites)) allows a ChatGPT plan in "participating" apps and says "supported open-source tools remain available to all ChatGPT users"; Transcribber has no approval from OpenAI. Possible results include a suspended or banned account, and either route can stop working at any time.
 >
-> This repository is an experiment, published as is for research and education: it documents how these voice endpoints behave. There is no support, and the software comes without any warranty (see [License](#license)). If you install it, you do so at your own risk and you are responsible for what happens to your accounts. If that is a problem for you, don't install it.
+> This repository is an experiment, published as is for research and education: it documents how these voice endpoints behave. There is no support, and the software comes without any warranty (see [License and legal](#license-and-legal)). Whether your provider's terms allow this use is for you to check before you sign in. If you install it, you do so at your own risk and you are responsible for what happens to your accounts. If that is a problem for you, don't install it.
 
 <p align="center">
   <b>Voice typing for the window you are working in, on Windows.</b><br>
@@ -20,7 +20,7 @@
   <a href="https://github.com/maystudios/Transcribber/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/maystudios/Transcribber/total?style=flat-square"></a>
   <img alt="Windows 11" src="https://img.shields.io/badge/Windows%2011-0078D4?style=flat-square">
   <img alt="Rust and Tauri 2" src="https://img.shields.io/badge/Rust%20%2B%20Tauri%202-b7410e?style=flat-square">
-  <a href="#license"><img alt="License: MIT or Apache-2.0" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-555?style=flat-square"></a>
+  <a href="#license-and-legal"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-555?style=flat-square"></a>
   <a href="https://github.com/maystudios/Transcribber/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/maystudios/Transcribber?style=flat-square"></a>
 </p>
 
@@ -163,11 +163,17 @@ Most of the code was written by AI coding agents, mainly Claude Code; a co-devel
 
 Bug reports and ideas are welcome as issues. Read [CONTRIBUTING.md](CONTRIBUTING.md) before you open a pull request. Security problems go through the Security tab instead; see [SECURITY.md](SECURITY.md).
 
-## License
+## License and legal
 
-Transcribber is licensed under either of the [Apache License 2.0](LICENSE-APACHE) or the [MIT license](LICENSE-MIT), at your option. Both come without any warranty.
+Transcribber is licensed under the [Apache License 2.0](LICENSE). Releases up to 0.5.0 were published under MIT or Apache-2.0, and they keep that licence.
+
+The software comes "as is", without warranty of any kind. As far as the law allows, the authors are not liable for damage caused by using it, including suspended or closed accounts, lost subscriptions, lost or wrong dictations and text typed into the wrong window. Sections 7 and 8 of the licence have the exact terms.
+
+Whether you use Transcribber, and with which account, is your decision. The authors don't promise that any provider allows it, and they don't ask anyone to break a provider's terms.
 
 Claude and Claude Code are trademarks of Anthropic. ChatGPT, Codex and OpenAI are trademarks of OpenAI. Their logos appear in the app only to name the route you pick. This project is not affiliated with either company.
+
+If you speak for Anthropic or OpenAI and want something in this repository changed or taken down, open an issue. Such requests are handled quickly, up to taking the repository down.
 
 ## Star history
 

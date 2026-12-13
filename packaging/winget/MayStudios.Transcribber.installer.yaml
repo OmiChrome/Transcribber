@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.12.0.schema.json
+PackageIdentifier: MayStudios.Transcribber
+PackageVersion: 0.5.0
+MinimumOSVersion: 10.0.22000.0
+InstallerType: nullsoft
+Scope: user
+UpgradeBehavior: install
+ReleaseDate: 2026-12-13
+Installers:
+- Architecture: x64
+  InstallerUrl: https://github.com/maystudios/Transcribber/releases/download/v0.5.0/Transcribber_0.5.0_x64-setup.exe
+  InstallerSha256: 760D569D5AED5C7AC734710F24A09C6066B63A2443AB1468F422A2BDE8784988
+ManifestType: installer
+ManifestVersion: 1.12.0

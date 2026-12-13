@@ -52,4 +52,4 @@ gh attestation verify Transcribber_<version>_x64-setup.exe --repo maystudios/Tra
 
 ## License
 
-Transcribber is licensed under MIT OR Apache-2.0. Unless you say otherwise, any contribution you submit for inclusion in Transcribber is licensed the same way, without any additional terms or conditions.
+Transcribber is licensed under the Apache License 2.0. Unless you say otherwise, any contribution you submit for inclusion in Transcribber is licensed under it too, as section 5 of the licence says, without any additional terms or conditions.
