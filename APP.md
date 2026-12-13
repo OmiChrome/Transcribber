@@ -108,10 +108,10 @@ Terminal; fertige Sätze erscheinen schon während des Sprechens.
   so schnellstmöglich wie es geht ein kleines internes Produkt bauen, beziehungsweise
   nicht Produkt, eine Software, die mir quasi unter die Arme greift.“
 - **Plattform und Vertrieb:** Windows. Seit dem 13.12.2026 öffentlich auf GitHub als
-  inoffizielles Forschungsprojekt unter Apache-2.0, ohne Store. Ein Installer ist
-  nicht konfiguriert (`"bundle": { "active": false }` in
-  `src-tauri/tauri.conf.json`); genutzt wird die Programmdatei aus dem
-  Release-Build. Unterstützt wird nur Windows 11, weil die abgerundeten Fensterecken
+  inoffizielles Forschungsprojekt unter Apache-2.0, ohne Store. Der Installer ist ein
+  NSIS-Setup, das für den angemeldeten Benutzer ohne Adminrechte installiert; der
+  Release-Workflow baut ihn zu jedem Versions-Tag und legt ihn mit Prüfsumme in die
+  GitHub-Releases. Er ist nicht signiert. Unterstützt wird nur Windows 11, weil die abgerundeten Fensterecken
   Windows 11 voraussetzen. *(Vorschlag)*
 - **Sprachen:** Die Oberfläche ist deutsch. *(Vorschlag)* Die Diktiersprache ist
   einstellbar; [OFFEN: Standard-Diktiersprache, vorgeschlagen Deutsch].
@@ -268,10 +268,8 @@ Ausweichlösung, die ihren Zweck aushebelt.
 - **Datenhaltung:** Einstellungen als JSON unter
   `%APPDATA%\local.transcribber.app\settings.json`; der Ordnername folgt dem
   `identifier` aus `src-tauri/tauri.conf.json`. *(Vorschlag)*
-- **Versionsverwaltung:** Der Projektordner ist am 03.12.2026 noch kein
-  Git-Repository; eine `.gitignore` liegt bereit. Vorgesehen ist Git mit dem
-  Hauptzweig `main` in einem privaten Repository *(Vorschlag)*; [OFFEN: Git-Repository
-  anlegen, Name und Sichtbarkeit]. Sobald es besteht, gilt: `main` baut immer.
+- **Versionsverwaltung:** Git mit dem Hauptzweig `main`, auf GitHub als
+  `maystudios/Transcribber`, seit dem 13.12.2026 öffentlich. Es gilt: `main` baut immer.
   Agenten committen abgeschlossene und geprüfte Arbeitsschritte in kleinen Commits
   mit dem angemeldeten Konto, melden sich nicht als anderer Benutzer an und
   verändern keine Zugangsdaten. Unfertiges oder Ungeprüftes kommt nicht auf `main`.
@@ -495,8 +493,8 @@ enthalten weder Tokens noch Audio noch transkribierten Text. *(Vorschlag)*
 
 ## Store-Veröffentlichung
 
-Entfällt: Transcribber ist ein internes Werkzeug und wird in keinem Store
-veröffentlicht.
+Entfällt: Transcribber wird in keinem Store veröffentlicht. Verteilt wird es über die
+GitHub-Releases; die Paketmanifeste für winget und Scoop verweisen auf diese Installer.
 
 ## KI-Dienste und generierte Inhalte
 
@@ -636,8 +634,7 @@ weiteren Arbeitsordner benötigt, wird sie kopiert, ohne ihren Inhalt anzuzeigen
 
 Laufen mehrere Agenten zur selben Zeit, dürfen sie sich nicht gegenseitig stören.
 
-- **Eigener Arbeitsordner pro parallelem Lauf:** ein eigener Git-Worktree, sobald das
-  Repository besteht; bis dahin arbeitet nur ein Agent schreibend am Code.
+- **Eigener Arbeitsordner pro parallelem Lauf:** ein eigener Git-Worktree.
 - **Sperren für Gemeinsames:** Der globale Hotkey, das Mikrofon und das Tippen in das
   Fenster mit dem Fokus gibt es nur einmal. Wer die App startet, legt
   `.harness/runs/app.lock` mit Laufname und Uhrzeit an; andere warten. Dasselbe
@@ -839,7 +836,6 @@ Projektverantwortliche die betroffenen Punkte.
 - Workflow Harness im Projekt einrichten (`/harness-init`).
 - [OFFEN: Nutzungsbedingungen von Anthropic und OpenAI für diese Nutzung prüfen und
   entscheiden]
-- [OFFEN: Git-Repository anlegen, Name und Sichtbarkeit]
 - [OFFEN: Soll die App das Zielfenster beim Start merken und das Tippen anhalten, wenn
   der Fokus wechselt?]
 - [OFFEN: Standard-Diktiersprache, vorgeschlagen Deutsch]
