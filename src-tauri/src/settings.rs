@@ -22,6 +22,11 @@ pub const DEFAULT_KEEP_RECORDINGS: u32 = 5;
 /// means by `true`.
 const KEEP_RECORDINGS_WHEN_ON: u32 = 20;
 
+/// Version of the risk notice the user has to accept once before the first dictation (spec
+/// 2026-12-13c, D3). A stored `noticeAccepted` below it counts as not accepted, so raising it shows
+/// a changed notice again.
+pub const NOTICE_VERSION: u32 = 1;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Provider {
@@ -101,6 +106,11 @@ pub struct Settings {
     pub show_pill: bool,
     /// Show the tray icon. Off, starting Transcribber again opens the settings.
     pub show_tray_icon: bool,
+    /// The version of the risk notice the user accepted; 0 is none (see `NOTICE_VERSION`). Only
+    /// `accept_notice` writes it; a save from the settings window keeps the stored value
+    /// (`with_notice_of`).
+    #[serde(deserialize_with = "notice_accepted")]
+    pub notice_accepted: u32,
 }
 
 impl Default for Settings {
@@ -121,6 +131,7 @@ impl Default for Settings {
             autostart: true,
             show_pill: true,
             show_tray_icon: true,
+            notice_accepted: 0,
         }
     }
 }
@@ -141,6 +152,17 @@ fn keep_recordings<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u32, D:
     Ok(keep.unwrap_or(DEFAULT_KEEP_RECORDINGS))
 }
 
+/// An unsigned number loads as it is; anything else (a string, a negative or fractional number, a
+/// number too large, null) loads as 0, not accepted, instead of making the whole settings file
+/// unreadable.
+fn notice_accepted<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u32, D::Error> {
+    let value = Value::deserialize(deserializer)?;
+    Ok(value
+        .as_u64()
+        .and_then(|number| u32::try_from(number).ok())
+        .unwrap_or(0))
+}
+
 /// Which of the two global shortcuts was pressed. Only the microphone differs between them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hotkey {
@@ -149,6 +171,20 @@ pub enum Hotkey {
 }
 
 impl Settings {
+    /// Whether the user accepted the current risk notice; until then no dictation starts.
+    pub fn has_accepted_notice(&self) -> bool {
+        self.notice_accepted >= NOTICE_VERSION
+    }
+
+    /// The settings the window sent, with the notice state of `stored`: saving from the window
+    /// never sets or resets it.
+    pub fn with_notice_of(self, stored: &Settings) -> Settings {
+        Settings {
+            notice_accepted: stored.notice_accepted,
+            ..self
+        }
+    }
+
     /// The shortcuts to register: the first one always, the second one when it is set.
     pub fn shortcuts(&self) -> Vec<(Hotkey, &str)> {
         let mut shortcuts = vec![(Hotkey::First, self.hotkey.as_str())];
@@ -249,6 +285,17 @@ pub fn load(dir: &Path) -> Settings {
     settings
 }
 
+/// Stores that the user accepted the current risk notice and returns the settings as saved. Nothing
+/// else changes; on an error nothing counts as accepted.
+pub fn accept_notice(dir: &Path, current: &Settings) -> io::Result<Settings> {
+    let accepted = Settings {
+        notice_accepted: NOTICE_VERSION,
+        ..current.clone()
+    };
+    save(dir, &accepted)?;
+    Ok(accepted)
+}
+
 /// Writes atomically: temp file first, then rename over the old file.
 pub fn save(dir: &Path, settings: &Settings) -> io::Result<()> {
     fs::create_dir_all(dir)?;
@@ -343,6 +390,7 @@ mod tests {
             autostart: false,
             show_pill: true,
             show_tray_icon: true,
+            notice_accepted: 0,
         };
         save(&dir, &settings).unwrap();
         assert_eq!(load(&dir), settings);
@@ -398,6 +446,7 @@ mod tests {
                 autostart: false,
                 show_pill: true,
                 show_tray_icon: true,
+                notice_accepted: 0,
             }
         );
         let _ = fs::remove_dir_all(&dir);
@@ -464,6 +513,7 @@ mod tests {
                 autostart: false,
                 show_pill: true,
                 show_tray_icon: true,
+                notice_accepted: 0,
             }
         );
         assert!(
@@ -530,6 +580,7 @@ mod tests {
                 autostart: false,
                 show_pill: true,
                 show_tray_icon: true,
+                notice_accepted: 0,
             }
         );
         assert_eq!(
@@ -713,6 +764,7 @@ mod tests {
                 autostart: false,
                 show_pill: true,
                 show_tray_icon: true,
+                notice_accepted: 0,
             }
         );
         assert_eq!(Settings::default().live_mode, LiveMode::Words);
@@ -817,6 +869,7 @@ mod tests {
                 autostart: false,
                 show_pill: false,
                 show_tray_icon: false,
+                notice_accepted: 0,
             }
         );
         assert_eq!(Settings::default().keep_recordings, 5, "the default is 5");
@@ -937,6 +990,146 @@ mod tests {
                 );
             }
         }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    // 2026-12-13 (spec c, D3): the risk notice is accepted once and stays accepted.
+
+    /// AC-03: a file written before the notice existed keeps every value, and the notice counts as
+    /// not accepted.
+    #[test]
+    fn file_without_notice_accepted_keeps_its_values_and_has_the_notice_not_accepted() {
+        let dir = temp_dir("nonotice");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            file_path(&dir),
+            r#"{"provider":"codex","microphone":"Mikrofon (USB)","hotkey":"Pause","secondHotkey":"F9","secondMicrophone":"Headset (USB)","language":"en","appLanguage":"de","liveTyping":false,"liveMode":"sentences","pressEnter":true,"copyToClipboard":true,"keepRecordings":10,"autostart":false,"showPill":false,"showTrayIcon":false}"#,
+        )
+        .unwrap();
+        let loaded = load(&dir);
+        assert!(
+            !loaded.has_accepted_notice(),
+            "a file without noticeAccepted must not count as accepted"
+        );
+        assert_eq!(
+            loaded,
+            Settings {
+                provider: Provider::Codex,
+                microphone: Some("Mikrofon (USB)".to_owned()),
+                hotkey: "Pause".to_owned(),
+                second_hotkey: "F9".to_owned(),
+                second_microphone: Some("Headset (USB)".to_owned()),
+                language: "en".to_owned(),
+                app_language: Language::De,
+                live_typing: false,
+                live_mode: LiveMode::Sentences,
+                press_enter: true,
+                copy_to_clipboard: true,
+                keep_recordings: 10,
+                autostart: false,
+                show_pill: false,
+                show_tray_icon: false,
+                notice_accepted: 0,
+            }
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// AC-03: a value that is not an unsigned number counts as not accepted and keeps every other
+    /// value.
+    #[test]
+    fn unreadable_notice_accepted_counts_as_not_accepted_and_keeps_the_rest() {
+        let dir = temp_dir("badnotice");
+        fs::create_dir_all(&dir).unwrap();
+        for value in [
+            r#""1""#,
+            r#""yes""#,
+            "true",
+            "-1",
+            "1.5",
+            "4294967297",
+            "null",
+            "[1]",
+            "{}",
+        ] {
+            fs::write(
+                file_path(&dir),
+                format!(r#"{{"noticeAccepted":{value},"provider":"codex","hotkey":"F9"}}"#),
+            )
+            .unwrap();
+            let loaded = load(&dir);
+            assert!(!loaded.has_accepted_notice(), "{value} counted as accepted");
+            assert_eq!(loaded.notice_accepted, 0, "{value}");
+            assert_eq!(loaded.provider, Provider::Codex, "{value}");
+            assert_eq!(loaded.hotkey, "F9", "{value}");
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// AC-04: new settings have the notice not accepted.
+    #[test]
+    fn the_notice_is_not_accepted_by_default() {
+        assert_eq!(NOTICE_VERSION, 1);
+        assert_eq!(Settings::default().notice_accepted, 0);
+        assert!(
+            !Settings::default().has_accepted_notice(),
+            "default settings must not count as accepted"
+        );
+        let dir = temp_dir("nofilenotice");
+        assert!(!load(&dir).has_accepted_notice(), "no file: not accepted");
+    }
+
+    /// AC-08: accepting stores noticeAccepted = NOTICE_VERSION in camelCase, keeps every other value
+    /// and counts as accepted from then on, also after loading the file again.
+    #[test]
+    fn accepting_the_notice_stores_it_and_keeps_the_other_values() {
+        let dir = temp_dir("acceptnotice");
+        let before = Settings {
+            provider: Provider::Codex,
+            hotkey: "F9".to_owned(),
+            keep_recordings: 10,
+            show_pill: false,
+            ..Settings::default()
+        };
+        save(&dir, &before).unwrap();
+        let accepted = accept_notice(&dir, &before).unwrap();
+        assert_eq!(
+            accepted,
+            Settings {
+                notice_accepted: NOTICE_VERSION,
+                ..before.clone()
+            }
+        );
+        assert!(accepted.has_accepted_notice());
+        let text = fs::read_to_string(file_path(&dir)).unwrap();
+        assert!(text.contains(r#""noticeAccepted": 1"#), "{text}");
+        assert_eq!(load(&dir), accepted, "the stored acceptance was lost");
+        assert!(load(&dir).has_accepted_notice());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// AC-09: a save from the settings window neither resets an accepted notice nor accepts one.
+    #[test]
+    fn a_save_from_the_window_keeps_the_stored_notice_state() {
+        let dir = temp_dir("windownotice");
+        let stored = Settings {
+            notice_accepted: NOTICE_VERSION,
+            ..Settings::default()
+        };
+        // The window sends its settings, here without the field and with a changed route.
+        let sent: Settings = serde_json::from_str(r#"{"provider":"codex","hotkey":"F9"}"#).unwrap();
+        let saved = sent.with_notice_of(&stored);
+        assert_eq!(saved.notice_accepted, 1, "a save reset the accepted notice");
+        assert_eq!(saved.provider, Provider::Codex);
+        assert_eq!(saved.hotkey, "F9");
+        save(&dir, &saved).unwrap();
+        assert_eq!(load(&dir).notice_accepted, 1);
+        assert!(load(&dir).has_accepted_notice());
+        // Nor can a save accept it.
+        let claims: Settings =
+            serde_json::from_str(r#"{"noticeAccepted":1,"provider":"codex"}"#).unwrap();
+        let saved = claims.with_notice_of(&Settings::default());
+        assert!(!saved.has_accepted_notice(), "a save accepted the notice");
         let _ = fs::remove_dir_all(&dir);
     }
 }

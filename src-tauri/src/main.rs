@@ -157,6 +157,8 @@ fn save_settings(
             return Err(message);
         }
     }
+    // The window never sets or resets the risk notice; the stored state is read just before saving.
+    let settings = settings.with_notice_of(&lock(&state.settings));
     if let Err(err) = settings::save(&state.config_dir, &settings) {
         eprintln!("settings not saved: {err}");
         if hotkey_changed {
@@ -259,6 +261,45 @@ fn auth_status() -> AuthOverview {
 #[tauri::command]
 fn take_notice(state: State<'_, AppState>) -> Option<String> {
     lock(&state.notice).take()
+}
+
+/// Whether the risk notice still has to be accepted (spec 2026-12-13c, D4, D5); while it does, the
+/// settings window shows it over the card.
+#[tauri::command]
+fn risk_notice_pending(state: State<'_, AppState>) -> bool {
+    !lock(&state.settings).has_accepted_notice()
+}
+
+/// "I understand, continue" in the risk notice: stored at once, so every dictation request from now
+/// on starts a dictation, without a restart (D6). The lock is held across the save, so no other
+/// change of the settings can come in between.
+#[tauri::command]
+fn accept_risk_notice(state: State<'_, AppState>) -> Result<(), String> {
+    let mut settings = lock(&state.settings);
+    match settings::accept_notice(&state.config_dir, &settings) {
+        Ok(accepted) => {
+            *settings = accepted;
+            Ok(())
+        }
+        Err(err) => {
+            eprintln!("risk notice acceptance not saved: {err}");
+            Err(text("settings.saveFailed"))
+        }
+    }
+}
+
+/// Whether "Quit Transcribber" in the risk notice quits the app: only while the notice is not
+/// accepted, so the settings window still cannot quit the app otherwise (owner, 2026-12-04).
+fn notice_quits(settings: &Settings) -> bool {
+    !settings.has_accepted_notice()
+}
+
+/// "Quit Transcribber" in the risk notice: the app exits as with the tray menu's Quit (D6).
+#[tauri::command]
+fn decline_risk_notice(app: AppHandle, state: State<'_, AppState>) {
+    if notice_quits(&lock(&state.settings)) {
+        app.exit(0);
+    }
 }
 
 #[tauri::command]
@@ -433,6 +474,9 @@ fn main() {
             let config_dir = app.path().app_config_dir()?;
             let first_run = !settings::file_path(&config_dir).exists();
             let settings = settings::load(&config_dir);
+            // Until the risk notice is accepted, every start opens the settings window with it
+            // (spec 2026-12-13c, D4), also a start from autostart.
+            let notice_pending = !settings.has_accepted_notice();
             // Before anything builds a text: the tray menu below and every message after it.
             i18n::set(settings.app_language);
             let saved = settings.clone();
@@ -460,7 +504,7 @@ fn main() {
                 eprintln!("{message}");
             }
             let report = register_hotkeys(app.handle(), &saved).report();
-            if first_run || !report.hotkey_ok || !report.second_hotkey_ok {
+            if first_run || notice_pending || !report.hotkey_ok || !report.second_hotkey_ok {
                 show_settings(app.handle());
             }
             Ok(())
@@ -497,7 +541,10 @@ fn main() {
             get_strings,
             take_notice,
             hotkey_status,
-            open_recordings_folder
+            open_recordings_folder,
+            risk_notice_pending,
+            accept_risk_notice,
+            decline_risk_notice
         ])
         .build(tauri::generate_context!())
         .expect("Transcribber failed to start")
@@ -519,7 +566,9 @@ mod tests {
     #[test]
     fn quitting_is_only_offered_in_the_tray_menu() {
         // 2026-12-04, the owner: quitting from the settings window happened too easily by
-        // accident, so only the tray menu quits the app.
+        // accident, so only the tray menu quits the app. The one exception is the risk notice's
+        // "Quit Transcribber" (spec 2026-12-13c, D5, D6), and it quits only while the notice is
+        // not accepted (the_notice_quits_the_app_only_while_it_is_not_accepted).
         let page = include_str!("../../ui/settings.html");
         let script = include_str!("../../ui/settings.js");
         assert!(
@@ -529,6 +578,22 @@ mod tests {
         assert!(
             !script.contains("quit_app"),
             "the settings page must not quit the app"
+        );
+    }
+
+    #[test]
+    fn the_notice_quits_the_app_only_while_it_is_not_accepted() {
+        assert!(
+            notice_quits(&Settings::default()),
+            "Quit in the notice must quit while the notice is not accepted"
+        );
+        let accepted = Settings {
+            notice_accepted: settings::NOTICE_VERSION,
+            ..Settings::default()
+        };
+        assert!(
+            !notice_quits(&accepted),
+            "once the notice is accepted the settings window must not quit the app"
         );
     }
 

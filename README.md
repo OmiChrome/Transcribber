@@ -171,7 +171,7 @@ The software comes "as is", without warranty of any kind. As far as the law allo
 
 Whether you use Transcribber, and with which account, is your decision. The authors don't promise that any provider allows it, and they don't ask anyone to break a provider's terms.
 
-Claude and Claude Code are trademarks of Anthropic. ChatGPT, Codex and OpenAI are trademarks of OpenAI. Their logos appear in the app only to name the route you pick. This project is not affiliated with either company.
+Claude and Claude Code are trademarks of Anthropic. ChatGPT, Codex and OpenAI are trademarks of OpenAI. The app names both routes in text and shows no logo of either company. This project is not affiliated with either company.
 
 If you speak for Anthropic or OpenAI and want something in this repository changed or taken down, open an issue. Such requests are handled quickly, up to taking the repository down.
 

@@ -73,6 +73,8 @@ enum Press {
     Stop(Capture, Provider),
     /// End the wait of a finishing dictation for its window.
     EndWait,
+    /// The risk notice is not accepted yet: open the settings window with it instead of starting.
+    ShowNotice,
     Nothing,
 }
 
@@ -99,11 +101,26 @@ fn press(phase: Phase, key: Hotkey) -> (Phase, Press) {
     }
 }
 
+/// A dictation request from either key or the tray menu's toggle (spec 2026-12-13c, D4): until the
+/// risk notice is accepted nothing starts (no microphone, no route) and the settings window with
+/// the notice is asked for instead; after that, `press` decides.
+fn request(phase: Phase, key: Hotkey, notice_accepted: bool) -> (Phase, Press) {
+    match phase {
+        Phase::Idle if !notice_accepted => (Phase::Idle, Press::ShowNotice),
+        phase => press(phase, key),
+    }
+}
+
 /// Hotkey handler. `key` is the key that was pressed; the tray menu's toggle is the first key.
 pub fn toggle(app: &AppHandle, key: Hotkey) {
     let state = app.state::<AppState>();
+    let notice_accepted = lock(&state.settings).has_accepted_notice();
     let mut phase = lock(&state.phase);
-    let (next, action) = press(std::mem::replace(&mut *phase, Phase::Finishing), key);
+    let (next, action) = request(
+        std::mem::replace(&mut *phase, Phase::Finishing),
+        key,
+        notice_accepted,
+    );
     *phase = next;
     drop(phase);
     match action {
@@ -120,6 +137,8 @@ pub fn toggle(app: &AppHandle, key: Hotkey) {
         }
         // Pressing the hotkey while the end of a dictation waits for its window ends the wait.
         Press::EndWait => GIVE_UP_WAITING.store(true, Ordering::SeqCst),
+        // The settings page shows the notice whenever it is not accepted.
+        Press::ShowNotice => crate::show_settings(app),
         Press::Nothing => {}
     }
     tray::refresh(app);
@@ -1197,6 +1216,52 @@ mod tests {
             panic!("the second key did not start a dictation");
         };
         assert_eq!(settings.microphone_for(key), Some("Headset (USB)"));
+    }
+
+    // 2026-12-13 (spec c, D4): no dictation before the risk notice is accepted. The tray menu's
+    // start item asks with the first key, so both keys cover all three ways in.
+
+    /// AC-05: with the notice not accepted, neither key starts a dictation (the phase stays idle, so
+    /// no microphone opens and no route runs); the settings window with the notice is asked for.
+    #[test]
+    fn before_the_notice_is_accepted_no_request_starts_a_dictation() {
+        let settings = Settings::default();
+        for key in [Hotkey::First, Hotkey::Second] {
+            let (phase, action) = request(Phase::Idle, key, settings.has_accepted_notice());
+            assert!(
+                matches!(phase, Phase::Idle),
+                "{key:?} started a dictation before the notice was accepted"
+            );
+            assert!(
+                matches!(action, Press::ShowNotice),
+                "{key:?} must ask for the settings window with the notice"
+            );
+        }
+    }
+
+    /// AC-08: once the notice is accepted, the next request starts a dictation, without a restart.
+    #[test]
+    fn once_the_notice_is_accepted_a_request_starts_a_dictation() {
+        let accepted = Settings {
+            notice_accepted: crate::settings::NOTICE_VERSION,
+            ..Settings::default()
+        };
+        for key in [Hotkey::First, Hotkey::Second] {
+            let (phase, action) = request(Phase::Idle, key, accepted.has_accepted_notice());
+            assert!(
+                matches!(
+                    phase,
+                    Phase::Starting {
+                        stop_requested: false
+                    }
+                ),
+                "{key:?} did not start after the notice was accepted"
+            );
+            assert!(
+                matches!(action, Press::Start(started) if started == key),
+                "{key:?} did not start a dictation"
+            );
+        }
     }
     // Part B (2026-12-05): word-by-word live typing on the Claude route, corrected with Backspace.
 

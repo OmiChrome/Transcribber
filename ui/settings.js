@@ -712,6 +712,78 @@ byId("btn-min").addEventListener("click", () => appWindow.minimize());
 appWindow.onCloseRequested(() => flushBeforeLeaving());
 byId("btn-close").addEventListener("click", () => appWindow.close());
 
+/* The risk notice (spec 2026-12-13c, D4 to D6). Until it is accepted it lies over the card, and no
+   dictation starts. The card (main and the dock) is inert meanwhile, so neither mouse, Tab nor a
+   screen reader reaches a setting; Tab and Shift+Tab stay on the notice's two buttons, and Escape
+   or a click beside the panel does nothing. The title bar stays usable: closing the window hides
+   it as always, and the notice comes back the next time it opens. */
+const riskNotice = byId("risk-notice");
+const riskPanel = riskNotice.querySelector(".notice");
+let riskNoticeOpen = false;
+
+function openRiskNotice() {
+  riskNoticeOpen = true;
+  document.body.classList.add("notice-open");
+  content.inert = true;
+  footer.inert = true;
+  riskNotice.hidden = false;
+  riskPanel.focus();
+}
+
+function closeRiskNotice() {
+  riskNoticeOpen = false;
+  riskNotice.hidden = true;
+  content.inert = false;
+  footer.inert = false;
+  document.body.classList.remove("notice-open");
+  byId("hotkey-change").focus();
+}
+
+window.addEventListener("keydown", (event) => {
+  if (!riskNoticeOpen) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();
+    return;
+  }
+  if (event.key !== "Tab") return;
+  event.preventDefault();
+  const buttons = [...riskPanel.querySelectorAll("button")];
+  const index = buttons.indexOf(document.activeElement);
+  const step = event.shiftKey ? -1 : 1;
+  const next = index === -1 ? (event.shiftKey ? buttons.length - 1 : 0) : (index + step + buttons.length) % buttons.length;
+  buttons[next].focus();
+}, true);
+
+// A click on the dimmed card or on the text keeps the focus where it is.
+riskNotice.addEventListener("mousedown", (event) => {
+  if (!event.target.closest("button")) event.preventDefault();
+});
+
+byId("risk-notice-accept").addEventListener("click", async (event) => {
+  const button = event.currentTarget;
+  const message = byId("risk-notice-message");
+  if (button.disabled) return;
+  button.disabled = true;
+  try {
+    await invoke("accept_risk_notice");
+    message.textContent = "";
+    message.dataset.kind = "";
+    closeRiskNotice();
+  } catch (error) {
+    // The acceptance was not stored: the notice stays, with the reason.
+    message.textContent = messageText(errorMessage(error, "settings.saveFailed"));
+    message.dataset.kind = "error";
+  } finally {
+    button.disabled = false;
+  }
+});
+
+// Quits the app as the tray menu's Quit does.
+byId("risk-notice-quit").addEventListener("click", () => {
+  invoke("decline_risk_notice").catch((error) => console.error("quit not done:", error));
+});
+
 window.addEventListener("focus", async () => {
   if (!settings) return;
   // The keyboard layout may have been switched while the window was in the background.
@@ -757,7 +829,9 @@ i18n.onChange(() => {
 });
 
 /* Start: the form stays inert (main has the inert attribute) until the settings are loaded, so
-   no control can change a setting that is not there yet. */
+   no control can change a setting that is not there yet. If the state of the risk notice cannot
+   be read, the notice is shown (fail closed). */
+let riskNoticePending = true;
 (async () => {
   try {
     await i18n.start();
@@ -771,6 +845,13 @@ i18n.onChange(() => {
     if (i18n.has("settings.loadFailed")) setStatus({ key: "settings.loadFailed" }, "error");
     return;
   }
+  // Fails closed: if the state of the risk notice cannot be read, the notice is shown.
+  try {
+    riskNoticePending = await invoke("risk_notice_pending");
+  } catch (error) {
+    console.error("risk notice state not read:", error);
+    riskNoticePending = true;
+  }
   for (const slot of SLOT_NAMES) setChangeButton(slot, false);
   render();
   renderMicrophones();
@@ -780,6 +861,7 @@ i18n.onChange(() => {
   void content.offsetHeight;
   content.inert = false;
   byId("segments").inert = false;
+  if (riskNoticePending) openRiskNotice();
   document.documentElement.classList.add("themed");
   document.body.classList.add("entering");
   try {

@@ -4,7 +4,9 @@ Everything the [README](../README.md) leaves out: the settings, the second key, 
 
 ## The settings window
 
-The settings window opens by itself at every start until you have changed a setting once, and whenever a shortcut could not be registered. Otherwise a left click on the tray icon opens it.
+The settings window opens by itself at every start until you have changed a setting once, at every start while the notice below is not confirmed, and whenever a shortcut could not be registered. Otherwise a left click on the tray icon opens it.
+
+The first start shows a notice in this window: Transcribber is an unofficial research project; it sends your speech with your Claude Code or Codex CLI login to private endpoints, which Anthropic's terms don't allow for a Claude subscription and OpenAI has not approved; your account can be suspended or closed; and there is no warranty or support. Dictation works only after you confirm it with "I understand, continue". Until then the window opens with the notice at every start, also after an update from a version without it, and the shortcut, the second key and "Start or stop dictation" in the tray menu only open this window. Once you have confirmed it, the notice does not come back and the window opens by itself only in the cases above. "Quit Transcribber" in the notice quits the app.
 
 - Route: the switcher at the bottom picks Claude Code (the default) or Codex. Next to each route the window shows whether a sign-in was found.
 - Microphone: the Windows default unless you choose one.

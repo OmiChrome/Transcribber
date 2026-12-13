@@ -3,17 +3,18 @@
 APP.md („Herkunft festhalten“): every generated or third-party content the app uses is listed here
 with its tool or source, model, prompt or template, date, chosen variant and licence.
 
-## Provider marks (settings window, route switcher)
+## Route glyph (settings window, route switcher)
 
-Inlined as SVG path data in `ui/settings.html` (symbols `mark-claude` and `mark-codex`); only the
-path data was taken, the colour comes from `ui/tokens.css`. Fetched on 2026-12-05 with `curl` from
-Wikimedia Commons; licence fields read from the Commons API (`prop=imageinfo&iiprop=extmetadata`)
-on the same day. Both are trademarks of their owners; they appear here only to name the route the user chooses.
+Both symbols `mark-claude` and `mark-codex` in `ui/settings.html` hold the same neutral glyph, a
+terminal prompt: a chevron „>“ followed by an underscore „_“, two filled SVG paths on a 24 x 24 grid.
+Drawn for this project on 2026-12-13 by Claude Code (model claude-opus-5-5), written directly as
+SVG path data from the description in spec 2026-12-13c (D1); no image tool, template or source
+image. Its colour comes from `ui/tokens.css`. Licence: the same as the repository (Apache
+License 2.0).
 
-| Mark | Used for | Source file page | Licence (Commons metadata) | Note |
-| --- | --- | --- | --- | --- |
-| Claude symbol (spark) | Segment and route row „Claude Code“ | https://commons.wikimedia.org/wiki/File:Claude_AI_symbol.svg | CC0 (Creative Commons Zero, public domain dedication) | Trademark of Anthropic |
-| OpenAI mark (knot) | Segment and route row „Codex“ | https://commons.wikimedia.org/wiki/File:ChatGPT-Logo.svg | Public domain; restriction: trademarked | Trademark of OpenAI |
+The Claude and OpenAI marks that the route switcher and the route row showed from 2026-12-05 were
+removed on 2026-12-13 (owner's decision, spec 2026-12-13c); their path data is no longer in the
+repository's files.
 
 ## App and tray icon
 

@@ -25,7 +25,8 @@ decides how it looks and moves. Rewritten on 2026-12-05 for the redesign (run
   Pille, die dort ist. Aber ansonsten, ja, bau das so.“
 
 Decisions taken by the orchestrator on 2026-12-05 (the owner may overrule; spec D1 to D6): the
-segments read „Claude Code“ and „Codex“; each shows its provider's mark; route colours come from
+segments read „Claude Code“ and „Codex“; each shows a neutral terminal-prompt glyph (owner's decision
+2026-12-13, replacing „each shows its provider's mark“); route colours come from
 the riff (Claude Code copper, Codex sage green); the pill is neutral like Wispr Flow's and shows the
 route colour only while finishing; dark only and Segoe UI Variable stay; no new features.
 
@@ -83,7 +84,7 @@ over `--route-fade` (480 ms).
 | `--tint-glow` | #8a5040 | #4b7d72 | Glow at the bottom edge: a lighter step of the rim, since the window cannot paint below itself as the riff's card does (riff glow #503029 / #30413e lies outside the card) |
 | `--accent` | #d97757 | #3fae8c | Switch on, brand bars, row hover tint |
 | `--focus` | #f2a383 | #86dcbd | Focus ring, light enough for 3:1 on the tinted lower card |
-| `--mark`, `--claude-mark`, `--codex-mark` | #d97757 | #10a37f | The provider's mark on the white pill and in the route row |
+| `--mark`, `--claude-mark`, `--codex-mark` | #d97757 | #10a37f | The route glyph on the white pill and in the route row |
 
 Measured hue of each route-coloured element in the rendered window (preview, 560 x 760 at 100 %,
 `.harness/runs/2026-12-05-ui-redesign/evidence/n1/ac02-colours.json`):
@@ -138,6 +139,7 @@ pill's bars step at most four times a second.
 | Switch | The thumb travels with a spring and overshoots (`--ease-spring`) | `--spring` 420 ms |
 | Row hover | A faint tint in the route colour (`--row-hover`) fades in | `--hover` 160 ms |
 | Hotkey capture | The keycaps press away one after another, the dashed slot sharpens in, held keys pop in with a spring | 140 ms + up to 90 ms stagger, 260 ms, 420 ms |
+| Risk notice | The panel rises in with a short blur; it closes at once | `--enter` 220 ms |
 | Pill appears | Rises in | 200 ms |
 | Pill widens for live text | Width transition, centred; the text is revealed word by word in step with the width (a mask ends after the last whole word that fits), so no word shows cut by the growing edge | `--pill-widen` 300 ms |
 | Pill bars | Follow the level each frame (rise fast, hold while level events come, fall back), each bar its own weight (0.92 to 1) and a drift of up to 4 %; at full level every bar is above 80 % of its range | per frame, only while listening and visible |
@@ -215,6 +217,23 @@ Computed from tokens (no varying background):
 | Pill fill #111113 against a white desktop | 18.86 |
 | Pill rim (cream) against a dark desktop #1d1d20 | 14.42 |
 
+## Risk notice
+
+Owner's decision 2026-12-13 (spec 2026-12-13c, D5): until the user has accepted the risk notice
+once, it lies over the settings card as a modal panel, and no dictation starts. The panel uses the
+card's lighter top colour `--card-top` with the top edge `--card-edge-top`, a `--hairline`
+border, the white pill's shadow `--segment-pill-shadow` and `--radius-row` corners; it is at most
+440 px wide and centred below the title bar, and it scrolls inside itself if the window is too low.
+Behind it the card is dimmed with `--card` at 78 % and inert, so no setting is reachable by mouse,
+Tab or screen reader; Tab stays on the panel's two buttons, and Escape or a click beside the panel
+does nothing. The title bar stays usable, so the window can still be moved, minimised and closed;
+the notice comes back the next time the window opens. The title is `--font-display` 18 px
+semibold in `--text`, the three paragraphs are `--text-2`; then the primary button „I understand,
+continue“ in the white of the chosen segment (`--segment-pill` with `--on-pill` text) and the
+outlined capsule „Quit Transcribber“. A failed save shows its message in `--error` above the
+buttons. Contrast from the tokens: title 13.06:1, paragraphs 9.33:1, error 10.56:1 on
+`--card-top`; the primary label 17.16:1 on `--segment-pill`.
+
 ## Tray icon
 
 The tray icon shows the dictation state. A co-developer chose on 2026-12-07: three states, ready grey and
@@ -250,4 +269,5 @@ All in `.harness/runs/2026-12-05-ui-redesign/reference/` (captured 2026-12-05):
 - Wispr Flow's pill (`wispr-flow-pills.png`, from wisprflow.ai): the pill's look.
 - Superwhisper's recording window (`superwhisper-window-*.png`, from
   superwhisper.com/docs/get-started/interface-rec-window): live text on the dark surface.
-- Provider marks: sources and licences in [docs/provenance.md](docs/provenance.md).
+- Route glyph: drawn for this project on 2026-12-13; the provider marks it replaced were removed
+  (owner's decision 2026-12-13). Details in [docs/provenance.md](docs/provenance.md).

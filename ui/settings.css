@@ -63,6 +63,8 @@ button:disabled { cursor: not-allowed; }
 main[inert] { opacity: 0; }
 main[inert] *, main[inert] *::before, main[inert] *::after,
 .segments[inert] *, .segments[inert] *::before, .segments[inert] *::after { transition: none !important; }
+/* Under the risk notice the card stays in view behind it, inert (settings.js). */
+body.notice-open main[inert] { opacity: 1; }
 
 /* Title bar: the brand and the window buttons, on the card itself. */
 .titlebar {
@@ -305,6 +307,9 @@ kbd {
 .button:hover { background: var(--control-hover); }
 .button:active { transform: scale(0.97); }
 .button.capturing { box-shadow: inset 0 0 0 1.5px var(--accent); }
+/* The primary button of the risk notice: the white of the chosen segment with its dark text. */
+.button.primary { background: var(--segment-pill); color: var(--on-pill); box-shadow: none; }
+.button.primary:hover { background: var(--thumb); }
 
 /* Outlined capsule select; a long name ends in an ellipsis. */
 .select {
@@ -447,6 +452,46 @@ select option { background: var(--menu-surface); color: var(--menu-text); }
 .segment[data-route="claude"][aria-checked="true"] .segment-mark { fill: var(--claude-mark); }
 .segment[data-route="codex"][aria-checked="true"] .segment-mark { fill: var(--codex-mark); }
 
+/* The risk notice (spec 2026-12-13c, D5): a modal panel over the card, below the title bar, which
+   stays usable (move, minimise, close). The card behind it is dimmed and inert (settings.js);
+   Escape and clicks beside the panel do nothing. */
+.notice-layer {
+  position: absolute;
+  top: var(--titlebar-height);
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 6;
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+  background: color-mix(in srgb, var(--card) 78%, transparent);
+}
+.notice-layer[hidden] { display: none; }
+.notice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: 100%;
+  max-width: 440px;
+  max-height: 100%;
+  overflow-y: auto;
+  padding: var(--space-6) var(--space-6) var(--space-5);
+  border-radius: var(--radius-row);
+  background: var(--card-top);
+  box-shadow: inset 0 1px 0 var(--card-edge-top), inset 0 0 0 1px var(--hairline), var(--segment-pill-shadow);
+  animation: notice-in var(--enter) var(--ease-out) backwards;
+}
+.notice:focus, .notice:focus-visible { outline: none; }
+.notice-title { margin: 0; font: 600 18px/1.25 var(--font-display); color: var(--text); }
+.notice-text { display: flex; flex-direction: column; gap: var(--space-2); }
+.notice-text p { margin: 0; color: var(--text-2); overflow-wrap: break-word; }
+.notice .message { padding: 0; }
+.notice-buttons { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-1); }
+
+@keyframes notice-in {
+  from { opacity: 0; transform: translateY(6px); filter: blur(4px); }
+}
 @keyframes section-in {
   from { opacity: 0; transform: translateY(8px); filter: blur(4px); }
 }
