@@ -407,7 +407,8 @@ fn prune(dir: &Path, keep: usize, current: &str) {
         }
     };
     let names: Vec<String> = entries
-        .flatten()
+        // A read error ends the listing: on Windows a failing ReadDir can keep returning errors.
+        .map_while(Result::ok)
         .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
         .filter_map(|entry| entry.file_name().into_string().ok())
         .collect();
