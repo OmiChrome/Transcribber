@@ -1,13 +1,13 @@
 {
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Voice typing for Windows: speech typed into the focused window via your Claude Code or Codex CLI login. Unofficial research project, use at your own risk.",
   "homepage": "https://github.com/maystudios/Transcribber",
   "license": "Apache-2.0",
   "notes": "Unofficial research project. Using it can get your Claude or ChatGPT account suspended. Read https://github.com/maystudios/Transcribber#readme first.",
   "architecture": {
     "64bit": {
-      "url": "https://github.com/maystudios/Transcribber/releases/download/v0.5.0/Transcribber_0.5.0_x64-setup.exe#/dl.7z",
-      "hash": "760d569d5aed5c7ac734710f24a09c6066b63a2443ab1468f422a2bde8784988"
+      "url": "https://github.com/maystudios/Transcribber/releases/download/v0.5.1/Transcribber_0.5.1_x64-setup.exe#/dl.7z",
+      "hash": "dc6d563bcecd61c8ae8a3655a015e13ba565410606afbf4067ad4aab3cc79423"
     }
   },
   "pre_install": "Remove-Item \"$dir\\`$PLUGINSDIR\" -Recurse -Force -ErrorAction SilentlyContinue",
