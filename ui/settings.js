@@ -30,6 +30,10 @@ const LANGUAGE_HINTS = { claude: "dictationLanguage.hint", codex: "dictationLang
 // How live typing goes (settings field liveMode): word by word with the sentence fixed afterwards,
 // or each sentence once it is done. Only Claude Code types live, and only with live typing on.
 const LIVE_MODES = ["words", "sentences"];
+// "Keep recordings": how many of the newest dictations stay, 0 is Off. The Rust side stores only
+// these and loads anything else as the default (settings.rs KEEP_RECORDINGS).
+const KEEP_RECORDINGS = [0, 1, 5, 10, 20];
+const DEFAULT_KEEP_RECORDINGS = 5;
 const LIVE_MODE_HINTS = {
   words: "typing.liveModeHint.words", sentences: "typing.liveModeHint.sentences",
   off: "typing.liveModeOff", codex: "typing.liveModeCodex",
@@ -258,7 +262,7 @@ function render() {
   renderLiveMode();
   byId("pressEnter").checked = settings.pressEnter;
   byId("copyToClipboard").checked = settings.copyToClipboard;
-  byId("keepRecordings").checked = settings.keepRecordings;
+  byId("keepRecordings").value = String(keepRecordings());
   byId("showPill").checked = settings.showPill;
   byId("showTrayIcon").checked = settings.showTrayIcon;
   byId("autostart").checked = settings.autostart;
@@ -312,6 +316,11 @@ function renderLiveMode() {
 /** The saved mode; anything else reads as the first (the Rust side stores only these two). */
 function liveMode() {
   return LIVE_MODES.includes(settings.liveMode) ? settings.liveMode : LIVE_MODES[0];
+}
+
+/** The saved number of recordings to keep; anything else reads as the default. */
+function keepRecordings() {
+  return KEEP_RECORDINGS.includes(settings.keepRecordings) ? settings.keepRecordings : DEFAULT_KEEP_RECORDINGS;
 }
 
 function renderLiveModeHint() {
@@ -651,10 +660,20 @@ byId("liveTyping").addEventListener("change", (event) => update({ liveTyping: ev
 byId("liveMode").addEventListener("change", (event) => update({ liveMode: event.target.value }));
 byId("pressEnter").addEventListener("change", (event) => update({ pressEnter: event.target.checked }));
 byId("copyToClipboard").addEventListener("change", (event) => update({ copyToClipboard: event.target.checked }));
-byId("keepRecordings").addEventListener("change", (event) => update({ keepRecordings: event.target.checked }));
-// The folder of the kept dictations opens in Explorer, also while keeping is off (older ones).
-byId("recordings-open").addEventListener("click", () => {
-  invoke("open_recordings_folder").catch((error) => setStatus(errorMessage(error, "recordings.openFailed"), "error"));
+byId("keepRecordings").addEventListener("change", (event) => update({ keepRecordings: Number(event.target.value) }));
+// The folder of the kept dictations opens in Explorer, also while keeping is off (older ones). The
+// Rust side creates it if needed; a failure says what to do in the status line, and a later success
+// clears that message.
+let folderMessage = null;
+byId("recordings-open").addEventListener("click", async () => {
+  try {
+    await invoke("open_recordings_folder");
+    if (folderMessage !== null && statusMessage.text === folderMessage) setStatus("");
+    folderMessage = null;
+  } catch (error) {
+    folderMessage = errorMessage(error, "error.unexpected");
+    setStatus(folderMessage, "error");
+  }
 });
 byId("showPill").addEventListener("change", (event) => update({ showPill: event.target.checked }));
 byId("showTrayIcon").addEventListener("change", (event) => update({ showTrayIcon: event.target.checked }));

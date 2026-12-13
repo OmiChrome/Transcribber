@@ -14,6 +14,14 @@ use crate::i18n::{self, Language};
 /// itself.
 pub const LANGUAGES: &[&str] = &["de", "en", "fr", "es", "it", "nl", "pl", "pt", "tr"];
 
+/// The choices of "Keep recordings": how many of the newest dictations stay; 0 is Off.
+pub const KEEP_RECORDINGS: [u32; 5] = [0, 1, 5, 10, 20];
+/// Used when the file has no value, or one that is not a choice.
+pub const DEFAULT_KEEP_RECORDINGS: u32 = 5;
+/// What a file written by the first build of the option (an on/off switch that kept the newest 20)
+/// means by `true`.
+const KEEP_RECORDINGS_WHEN_ON: u32 = 20;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Provider {
@@ -81,9 +89,11 @@ pub struct Settings {
     /// Put the whole text of a dictation into the clipboard once, after typing and Enter. Typing
     /// itself never uses the clipboard.
     pub copy_to_clipboard: bool,
-    /// Keep the audio and the recognised text of the newest dictations in the recordings folder
-    /// (see `recordings`). Off, the app stores nothing of a dictation.
-    pub keep_recordings: bool,
+    /// How many of the newest dictations keep their audio and recognised text in the recordings
+    /// folder (see `recordings`); 0 is Off, and the app then stores nothing of a dictation. One of
+    /// `KEEP_RECORDINGS`; see `keep_recordings` for what loads from the file.
+    #[serde(deserialize_with = "keep_recordings")]
+    pub keep_recordings: u32,
     /// Start with Windows (Run entry in the registry).
     pub autostart: bool,
     /// Show the pill at the bottom of the screen during a dictation. Off, it still comes up for a
@@ -107,12 +117,28 @@ impl Default for Settings {
             live_mode: LiveMode::Words,
             press_enter: false,
             copy_to_clipboard: false,
-            keep_recordings: false,
+            keep_recordings: DEFAULT_KEEP_RECORDINGS,
             autostart: true,
             show_pill: true,
             show_tray_icon: true,
         }
     }
+}
+
+/// A choice loads as it is; `true` and `false`, written by the first build of the option, load as 20
+/// and Off; anything else (another number, a string, null) loads as the default instead of making
+/// the whole settings file unreadable.
+fn keep_recordings<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u32, D::Error> {
+    let value = Value::deserialize(deserializer)?;
+    let keep = match value {
+        Value::Bool(true) => Some(KEEP_RECORDINGS_WHEN_ON),
+        Value::Bool(false) => Some(0),
+        other => other
+            .as_u64()
+            .and_then(|number| u32::try_from(number).ok())
+            .filter(|number| KEEP_RECORDINGS.contains(number)),
+    };
+    Ok(keep.unwrap_or(DEFAULT_KEEP_RECORDINGS))
 }
 
 /// Which of the two global shortcuts was pressed. Only the microphone differs between them.
@@ -313,7 +339,7 @@ mod tests {
             live_mode: LiveMode::Words,
             press_enter: true,
             copy_to_clipboard: true,
-            keep_recordings: false,
+            keep_recordings: 10,
             autostart: false,
             show_pill: true,
             show_tray_icon: true,
@@ -368,7 +394,7 @@ mod tests {
                 live_mode: LiveMode::Words,
                 press_enter: true,
                 copy_to_clipboard: false,
-                keep_recordings: false,
+                keep_recordings: DEFAULT_KEEP_RECORDINGS,
                 autostart: false,
                 show_pill: true,
                 show_tray_icon: true,
@@ -434,7 +460,7 @@ mod tests {
                 live_mode: LiveMode::Words,
                 press_enter: true,
                 copy_to_clipboard: false,
-                keep_recordings: false,
+                keep_recordings: DEFAULT_KEEP_RECORDINGS,
                 autostart: false,
                 show_pill: true,
                 show_tray_icon: true,
@@ -500,7 +526,7 @@ mod tests {
                 live_mode: LiveMode::Words,
                 press_enter: true,
                 copy_to_clipboard: true,
-                keep_recordings: false,
+                keep_recordings: DEFAULT_KEEP_RECORDINGS,
                 autostart: false,
                 show_pill: true,
                 show_tray_icon: true,
@@ -683,7 +709,7 @@ mod tests {
                 live_mode: LiveMode::Words,
                 press_enter: true,
                 copy_to_clipboard: true,
-                keep_recordings: false,
+                keep_recordings: DEFAULT_KEEP_RECORDINGS,
                 autostart: false,
                 show_pill: true,
                 show_tray_icon: true,
@@ -759,11 +785,11 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    // 2026-12-13: keeping the newest dictations as audio and text.
+    // 2026-12-13: keeping the newest dictations as audio and text (merged spec M2, AC-01, AC-08).
 
-    /// A file written before the option existed keeps every value and keeps no dictation.
+    /// A file written before the option existed keeps every value and keeps the newest 5.
     #[test]
-    fn file_without_keep_recordings_keeps_its_values_and_has_it_off() {
+    fn file_without_keep_recordings_loads_five_and_keeps_its_values() {
         let dir = temp_dir("nokeep");
         fs::create_dir_all(&dir).unwrap();
         fs::write(
@@ -772,10 +798,7 @@ mod tests {
         )
         .unwrap();
         let loaded = load(&dir);
-        assert!(
-            !loaded.keep_recordings,
-            "a file without the option must not start keeping dictations"
-        );
+        assert_eq!(loaded.keep_recordings, 5, "a missing value must load as 5");
         assert_eq!(
             loaded,
             Settings {
@@ -790,30 +813,130 @@ mod tests {
                 live_mode: LiveMode::Sentences,
                 press_enter: true,
                 copy_to_clipboard: true,
-                keep_recordings: false,
+                keep_recordings: 5,
                 autostart: false,
                 show_pill: false,
                 show_tray_icon: false,
             }
         );
-        assert!(
-            !Settings::default().keep_recordings,
-            "the default must be off"
-        );
+        assert_eq!(Settings::default().keep_recordings, 5, "the default is 5");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Any value that is not one of the choices loads as 5 and keeps every other value.
+    #[test]
+    fn keep_recordings_outside_the_choices_loads_five_and_keeps_the_rest() {
+        let dir = temp_dir("badkeep");
+        fs::create_dir_all(&dir).unwrap();
+        for value in [
+            "2",
+            "3",
+            "15",
+            "21",
+            "100",
+            "-1",
+            "4294967301",
+            "5.5",
+            r#""5""#,
+            r#""off""#,
+            "null",
+            "[5]",
+            "{}",
+        ] {
+            fs::write(
+                file_path(&dir),
+                format!(r#"{{"keepRecordings":{value},"provider":"codex","hotkey":"F9"}}"#),
+            )
+            .unwrap();
+            let loaded = load(&dir);
+            assert_eq!(loaded.keep_recordings, 5, "{value}");
+            assert_eq!(loaded.provider, Provider::Codex, "{value}");
+            assert_eq!(loaded.hotkey, "F9", "{value}");
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// The first build of the option (PR #3) stored an on/off switch that kept the newest 20.
+    #[test]
+    fn a_keep_recordings_switch_from_the_first_build_loads_as_twenty_or_off() {
+        let dir = temp_dir("boolkeep");
+        fs::create_dir_all(&dir).unwrap();
+        for (stored, expected) in [("true", 20), ("false", 0)] {
+            fs::write(
+                file_path(&dir),
+                format!(r#"{{"keepRecordings":{stored},"provider":"codex","hotkey":"F9"}}"#),
+            )
+            .unwrap();
+            let loaded = load(&dir);
+            assert_eq!(loaded.keep_recordings, expected, "{stored}");
+            assert_eq!(loaded.provider, Provider::Codex, "{stored}");
+            assert_eq!(loaded.hotkey, "F9", "{stored}");
+            // Saved again, it is a number from then on.
+            save(&dir, &loaded).unwrap();
+            let text = fs::read_to_string(file_path(&dir)).unwrap();
+            assert!(
+                text.contains(&format!(r#""keepRecordings": {expected}"#)),
+                "{text}"
+            );
+        }
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn keep_recordings_is_stored_in_camel_case_and_survives_save_and_load() {
+    fn each_keep_recordings_choice_is_stored_as_a_number_in_camel_case_and_survives_save_and_load()
+    {
         let dir = temp_dir("keep");
-        let settings = Settings {
-            keep_recordings: true,
-            ..Settings::default()
-        };
-        save(&dir, &settings).unwrap();
-        let json = fs::read_to_string(file_path(&dir)).unwrap();
-        assert!(json.contains(r#""keepRecordings": true"#), "{json}");
-        assert_eq!(load(&dir), settings);
+        for keep in KEEP_RECORDINGS {
+            let settings = Settings {
+                keep_recordings: keep,
+                ..Settings::default()
+            };
+            assert!(settings.validate().is_ok(), "{keep} is a choice");
+            save(&dir, &settings).unwrap();
+            let text = fs::read_to_string(file_path(&dir)).unwrap();
+            assert!(
+                text.contains(&format!(r#""keepRecordings": {keep}"#)),
+                "{text}"
+            );
+            assert_eq!(load(&dir), settings, "keepRecordings {keep} was not kept");
+        }
+        assert_eq!(KEEP_RECORDINGS, [0, 1, 5, 10, 20]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Lowering the number or switching it off only changes the settings file: no recording is
+    /// deleted; the oldest go only when the next dictation is kept.
+    #[test]
+    fn lowering_or_switching_off_keep_recordings_deletes_no_recording() {
+        let dir = temp_dir("lowerkeep");
+        let folder = dir.join("recordings");
+        fs::create_dir_all(&folder).unwrap();
+        let names: Vec<String> = (0..20)
+            .flat_map(|minute| {
+                [
+                    format!("2026-12-13_10-{minute:02}-00.wav"),
+                    format!("2026-12-13_10-{minute:02}-00.txt"),
+                ]
+            })
+            .collect();
+        for name in &names {
+            fs::write(folder.join(name), name.as_bytes()).unwrap();
+        }
+        for keep in [20, 10, 5, 1, 0] {
+            let settings = Settings {
+                keep_recordings: keep,
+                ..Settings::default()
+            };
+            save(&dir, &settings).unwrap();
+            assert_eq!(load(&dir).keep_recordings, keep);
+            for name in &names {
+                assert_eq!(
+                    fs::read(folder.join(name)).ok().as_deref(),
+                    Some(name.as_bytes()),
+                    "saving keepRecordings {keep} touched {name}"
+                );
+            }
+        }
         let _ = fs::remove_dir_all(&dir);
     }
 }

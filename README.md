@@ -101,10 +101,30 @@ On the Codex route each section is typed once it is recognised and is never corr
 | "Type" ("Tippen") | Claude route with "Type while speaking" on. "Word by word" ("Wort für Wort", the default): words are typed as they are recognised and each sentence is corrected once Claude has finished it. "Sentence by sentence" ("Satz für Satz"): each sentence is typed once, when it is finished. Inactive otherwise. |
 | "Press Enter when done" ("Zum Schluss Enter drücken") | Presses Enter after the text, which sends a chat message or runs a terminal command. Off by default. If you are in another window then, it waits for you to come back like the typing does; if you don't, Enter is not pressed and the pill says so. |
 | "Copy to clipboard" ("In die Zwischenablage kopieren") | Off by default. On: when a dictation ends, after the typing and the Enter, the whole recognised text is also put into the clipboard once, including text that could not be typed. The text is still typed, never pasted. Windows may keep the copied text in its clipboard history (Win+V). If another app holds the clipboard, the pill says the text was not copied. |
-| "Keep recordings" ("Aufnahmen behalten") | Off by default. On: each dictation's audio is written to a WAV file while you speak and finished when the recording stops; the whole recognised text is saved as a TXT file as soon as recognition ends. A dictation without recognised text gets no TXT file, and if it is also shorter than half a second it leaves no file at all. Only your newest 20 dictations stay; older ones are deleted automatically. Switching the option off deletes nothing: the files stay until you delete them yourself. The "Open folder" ("Ordner öffnen") button opens the folder. Audio takes about 2 MB per minute. If a recording can't be saved, the pill says "Recording not saved" ("Aufnahme nicht gespeichert") at the end of the dictation. |
 | "Pill while dictating" ("Anzeige beim Diktieren") | On by default. Off: dictations run without the pill at the bottom of the screen. An error or a notice such as "Switch back to the window" still brings it up, and it then stays until that dictation ends. A change applies from the next dictation. |
 | "Tray icon" ("Symbol in der Taskleiste") | On by default. Off: the icon disappears from the taskbar, also from behind the "^" arrow, and with it the tray menu. To open the settings then, start Transcribber again, for example from the Start menu. To quit Transcribber, switch the icon on again and use its menu. |
 | "Start with Windows" ("Mit Windows starten") | Starts Transcribber when you sign in to Windows. On by default. |
+
+### Keep recordings
+
+"Keep recordings" ("Aufnahmen behalten") keeps your newest dictations on your PC, so a dictation that went wrong (a route error, text typed garbled or into the wrong window, a crash) can be listened to and read again instead of being spoken again. Choose Off ("Aus"), 1, 5, 10 or 20; the default is 5. A settings file from the first build of this option, which had an on/off switch, keeps 20 if it was on and is Off if it was off.
+
+Each dictation leaves two files, named after the local time you pressed the shortcut, for example `2026-12-13_14-05-09.wav` and `2026-12-13_14-05-09.txt` (a second dictation in the same second gets `-2`, then `-3`):
+
+- The WAV file holds exactly the audio Transcribber captured and sent to the route (16 kHz, mono, 16-bit, about 2 MB per minute). It is written while you speak, not at the end, and its header is brought up to date every 10 seconds of audio, so even a crash leaves a file that plays.
+- The TXT file holds the whole recognised text in UTF-8, the same text "Copy to clipboard" would copy, also when the dictation ended with an error. A dictation in which nothing was recognised gets no TXT file.
+
+Both are kept whatever happens to the dictation: a route error, nothing recognised, a lost window or a microphone that fails halfway keeps the audio up to that point. A dictation with no recognised text and less than half a second of audio, or whose microphone did not start, leaves no file.
+
+The files are in `%LOCALAPPDATA%\local.transcribber.app\recordings`. "Open folder" ("Ordner öffnen") opens it in Explorer and creates it if it is not there yet; if that fails, the status line says what to do.
+
+The number counts dictations, not files: after each dictation that was kept and saved completely, the files of all but the newest ones are deleted, the WAV and the TXT together, never the dictation that just ended and never one named after it. A dictation that leaves no file or could not be saved deletes nothing. After the clock was set back, dictations named after the new one stay, so the folder can hold more than the chosen number until they are the oldest. The number that counts is the one chosen when the dictation started. Other files in the folder are never touched. Lowering the number or choosing Off deletes nothing; with Off, nothing new is written and the files stay until you delete them yourself.
+
+If a recording cannot be saved, the pill says "Recording not saved" ("Aufnahme nicht gespeichert") at the end of the dictation, unless it has to say that the text was not copied; typing, Enter and the clipboard work as with Off, and the end of the dictation waits at most 2 seconds for the recording.
+
+When Transcribber starts, it checks the folder for WAV files of its own that a crash, a forced quit or a power loss left unfinished (their header names fewer or more samples than the file holds) and corrects the header, so they play to the last sample. It changes nothing else in them and touches no other file.
+
+A dry run (`--dry-run`) writes, deletes and repairs no recording, whatever the setting.
 
 ### Tray
 
@@ -114,9 +134,9 @@ A left click on the tray icon opens the settings. The right-click menu starts an
 
 ## What leaves your PC
 
-While you dictate, your audio goes to Anthropic (Claude route) or OpenAI (Codex route), and nowhere else. On the Codex route, OpenAI's reply says that it keeps the uploaded audio for 30 days. By default Transcribber itself keeps no recordings and no transcripts. Only with "Keep recordings" on does it keep your newest 20 dictations, as audio and text, on your PC.
+While you dictate, your audio goes to Anthropic (Claude route) or OpenAI (Codex route), and nowhere else. On the Codex route, OpenAI's reply says that it keeps the uploaded audio for 30 days. Transcribber itself keeps your newest dictations, as audio and text, on your PC only, and sends nothing of them anywhere: the newest 5 by default, as many as "Keep recordings" says, and none with Off (see [Keep recordings](#keep-recordings)).
 
-On your PC it writes two folders: its settings in `%APPDATA%\local.transcribber.app` and the data of its built-in browser view (WebView2) in `%LOCALAPPDATA%\local.transcribber.app`. By default neither holds audio or dictated text. With "Keep recordings" on, the `recordings` folder inside `%LOCALAPPDATA%\local.transcribber.app` holds the newest 20 dictations as WAV and TXT files; nothing is sent anywhere because of it, and older ones are deleted automatically. Switching "Keep recordings" off deletes nothing; the files stay until you delete them. With "Copy to clipboard" on, the last dictation stays in the Windows clipboard until something else is copied, and Windows may keep it in its clipboard history.
+On your PC it writes two folders: its settings in `%APPDATA%\local.transcribber.app` and the data of its built-in browser view (WebView2) in `%LOCALAPPDATA%\local.transcribber.app`. Apart from the `recordings` folder inside `%LOCALAPPDATA%\local.transcribber.app`, which holds the dictations "Keep recordings" keeps as WAV and TXT files, neither holds audio or dictated text. Choosing Off deletes nothing; the files stay until you delete them. With "Copy to clipboard" on, the last dictation stays in the Windows clipboard until something else is copied, and Windows may keep it in its clipboard history.
 
 Both routes use the endpoints that Claude Code and the Codex CLI use internally for their own voice input. They are not public APIs and are not documented, so a change on either side can break a route until Transcribber is updated. Whether the terms of Anthropic and OpenAI allow this use has not been checked. The [research notes](docs/research/2026-12-03-transcription-endpoints.md) describe how the endpoints work.
 
@@ -141,7 +161,7 @@ You need Rust with the MSVC toolchain. Node.js is only needed to build the insta
 ```powershell
 cd src-tauri
 cargo test                     # unit tests, including replays of recorded Claude streams
-cargo run -- --dry-run         # debug build: runs everything, but never types, never presses Enter and never touches the clipboard
+cargo run -- --dry-run         # debug build: runs everything, but never types, never presses Enter, never touches the clipboard and writes, deletes or repairs no recording
 cargo build --release          # target\release\transcribber.exe
 ```
 
@@ -187,9 +207,10 @@ gh attestation verify Transcribber_<version>_x64-setup.exe --repo maystudios/Tra
 | File | What it does |
 | --- | --- |
 | `src-tauri/src/main.rs` | tray, windows, commands, registration of both shortcuts |
-| `src-tauri/src/session.rs` | one dictation from start to finish: live typing and corrections, Enter, clipboard, updates for the pill |
+| `src-tauri/src/session.rs` | one dictation from start to finish: live typing and corrections, Enter, clipboard, the recording, updates for the pill |
 | `src-tauri/src/diff.rs` | the Backspaces and text that turn what was typed into what Claude now says |
-| `src-tauri/src/audio.rs` | microphone capture, converted to 16 kHz mono |
+| `src-tauri/src/audio.rs` | microphone capture, converted to 16 kHz mono, with a copy of each chunk for a kept dictation; the WAV header for the Codex upload and the recordings |
+| `src-tauri/src/recordings.rs` | "Keep recordings": writes each dictation's WAV while it runs and its TXT at the end, deletes the oldest beyond the chosen number, repairs WAV files a crash left unfinished, opens the folder |
 | `src-tauri/src/providers/claude/` | Claude voice stream client (`socket.rs`); one stream per sentence while typing live: the cut rule (`cut.rs`), the warm spare and the stream lifecycle (`streams.rs`), sentence finals in order and trimmed (`segments.rs`, `sentences.rs`) |
 | `src-tauri/src/providers/voice_activity.rs` | speech or silence per 20 ms, used by both routes to find pauses |
 | `src-tauri/src/providers/codex.rs` | cuts speech at pauses and sends each section to Codex in order |

@@ -1,29 +1,31 @@
-//! Kept dictations, when the "keep recordings" setting is on: the audio of each dictation as a
-//! 16 kHz mono PCM16 WAV (the same samples the route gets) and its recognised text, one pair of
-//! files per dictation in the recordings folder. Only the newest KEEP dictations stay; older ones
-//! are deleted. Each dictation is recorded on its own thread, so neither the route nor the start of
-//! a dictation, its typing, Enter or copy waits for the disk. A file error is logged; the end of
-//! the dictation then waits at most SAVED_WAIT for the result and reports a recording not saved.
+//! Kept dictations, when "Keep recordings" is not Off: the audio of each dictation as a 16 kHz mono
+//! PCM16 WAV (the same samples the route gets, copied in the capture, audio.rs) and its recognised
+//! text, one pair of files per dictation in the recordings folder. Only the newest N dictations stay,
+//! N being the setting when the dictation started; older ones are deleted. Each dictation is
+//! recorded on its own thread, so neither the capture, the route nor the start of a dictation, its
+//! typing, Enter or copy waits for the disk. A file error is logged; the end of the dictation then
+//! waits at most SAVED_WAIT for the result and reports a recording not saved. At app start, the WAV
+//! files a crash left unfinished get their header matched to their length (`repair`).
 
 use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, BufWriter, Seek, SeekFrom, Write};
+use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc as std_mpsc;
+use std::sync::{Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use tauri::{AppHandle, Manager};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::oneshot;
 use windows_sys::Win32::Foundation::SYSTEMTIME;
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 
 use crate::audio::{self, TARGET_RATE};
 use crate::i18n;
-use crate::providers::AudioRx;
 
-/// Dictations kept in the folder, the current one included; the files of older ones are deleted.
-pub const KEEP: usize = 20;
+/// The size of the header `audio::wav_header` writes; the samples follow it.
+const HEADER_LEN: usize = 44;
 /// The folder, under the app's local data directory.
 const FOLDER: &str = "recordings";
 /// Samples between two updates of the WAV header (10 s of audio), so a crash leaves a file that
@@ -46,43 +48,72 @@ fn folder_path(app: &AppHandle) -> io::Result<PathBuf> {
     Ok(dir.join(FOLDER))
 }
 
-/// Opens the folder in Explorer, creating it first. Does not wait for Explorer; a thread of its own
-/// does, so the finished process is cleaned up.
+/// Opens the folder in Explorer, creating it first. The error is the message for the settings
+/// window's status line, with the next step.
 pub fn open_folder(app: &AppHandle) -> Result<(), String> {
-    let started = folder_path(app).and_then(|dir| {
-        fs::create_dir_all(&dir)?;
-        std::process::Command::new("explorer.exe").arg(dir).spawn()
-    });
-    match started {
-        Ok(mut explorer) => {
-            // Explorer's exit code says nothing about whether the folder opened.
-            let waiter = std::thread::Builder::new()
-                .name("explorer-wait".to_owned())
-                .spawn(move || {
-                    let _ = explorer.wait();
-                });
-            if let Err(err) = waiter {
-                eprintln!("Explorer not waited for: {err}");
-            }
-            Ok(())
-        }
+    match folder_path(app) {
+        Ok(dir) => open_with(&dir, open_in_explorer),
         Err(err) => {
-            eprintln!("recordings folder not opened: {err}");
-            Err(i18n::text("recordings.openFailed"))
+            eprintln!("recordings folder unknown: {err}");
+            Err(i18n::text("error.unexpected"))
         }
     }
 }
 
-/// Starts keeping a dictation that started at `base` (see `local_stem`): returns the audio for the route,
-/// unchanged, and the recording that takes the recognised text at the end. The folder and the files
-/// are made on the recording's own thread.
-pub fn keep(app: &AppHandle, audio: AudioRx, base: String) -> (AudioRx, Recording) {
+/// Creates `dir` if it is missing, then opens it with `open`. The error names the folder and what
+/// to do.
+fn open_with(dir: &Path, open: impl FnOnce(&Path) -> io::Result<()>) -> Result<(), String> {
+    let path = dir.display().to_string();
+    if let Err(err) = fs::create_dir_all(dir) {
+        eprintln!("recordings folder {path} not created: {err}");
+        return Err(i18n::text_with(
+            "recordings.folderFailed",
+            &[("path", &path)],
+        ));
+    }
+    open(dir).map_err(|err| {
+        eprintln!("recordings folder {path} not opened: {err}");
+        i18n::text_with("recordings.openFailed", &[("path", &path)])
+    })
+}
+
+/// Starts Windows Explorer on `dir`. Does not wait for Explorer; a thread of its own does, so the
+/// finished process is cleaned up.
+fn open_in_explorer(dir: &Path) -> io::Result<()> {
+    let windows =
+        std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from);
+    let mut explorer = std::process::Command::new(windows.join("explorer.exe"))
+        .arg(dir)
+        .spawn()?;
+    // Explorer's exit code says nothing about whether the folder opened.
+    let waiter = std::thread::Builder::new()
+        .name("explorer-wait".to_owned())
+        .spawn(move || {
+            let _ = explorer.wait();
+        });
+    if let Err(err) = waiter {
+        eprintln!("Explorer not waited for: {err}");
+    }
+    Ok(())
+}
+
+/// Starts keeping a dictation that started at `base` (see `local_stem`): its audio comes on
+/// `samples`, the copy the capture sends (audio.rs), and the newest `newest` dictations stay, this
+/// one included. Returns the recording that takes the recognised text at the end. The folder and
+/// the files are made on the recording's own thread.
+pub fn keep(
+    app: &AppHandle,
+    samples: std_mpsc::Receiver<Vec<i16>>,
+    base: String,
+    newest: usize,
+) -> Recording {
     let app = app.clone();
-    match spawn(move || folder_path(&app), base) {
-        Ok((samples, recording, _thread)) => (tee(audio, samples), recording),
+    match spawn(move || folder_path(&app), samples, base, newest) {
+        Ok((recording, _thread)) => recording,
         Err(err) => {
+            // The samples channel is gone with the thread, so the capture stops copying.
             eprintln!("dictation not recorded: {err}");
-            (audio, Recording::failed())
+            Recording::failed()
         }
     }
 }
@@ -129,20 +160,36 @@ impl Saving {
     }
 }
 
-/// Starts the thread of one kept dictation (see `record`). Returns the channel for its samples, the
-/// recording for its text, and the thread, which ends once the text has been handled.
-fn spawn(
+/// Starts the thread of one kept dictation (see `record`), which writes the samples that come on
+/// `samples`. Returns the recording for its text, and the thread, which ends once the text has been
+/// handled.
+pub fn spawn(
     folder: impl FnOnce() -> io::Result<PathBuf> + Send + 'static,
+    samples: std_mpsc::Receiver<Vec<i16>>,
     base: String,
-) -> io::Result<(std_mpsc::Sender<Vec<i16>>, Recording, JoinHandle<()>)> {
-    let (samples_tx, samples_rx) = std_mpsc::channel();
+    newest: usize,
+) -> io::Result<(Recording, JoinHandle<()>)> {
+    spawn_after(&REPAIR, folder, samples, base, newest)
+}
+
+/// `spawn`, with the recording waiting for `repair` before it makes its file.
+fn spawn_after(
+    repair: &'static RepairGate,
+    folder: impl FnOnce() -> io::Result<PathBuf> + Send + 'static,
+    samples: std_mpsc::Receiver<Vec<i16>>,
+    base: String,
+    newest: usize,
+) -> io::Result<(Recording, JoinHandle<()>)> {
     let (text_tx, text_rx) = std_mpsc::channel();
     let (saved_tx, saved_rx) = oneshot::channel();
     let thread = std::thread::Builder::new()
         .name("recording".to_owned())
         .spawn(move || {
+            // The startup repair must never meet the file of a running recording; the chunks wait
+            // in their channel meanwhile.
+            repair.wait();
             let saved = match folder() {
-                Ok(dir) => record(&dir, &base, samples_rx, &text_rx),
+                Ok(dir) => record(&dir, &base, newest, samples, &text_rx),
                 Err(err) => {
                     eprintln!("recordings folder unknown: {err}");
                     false
@@ -154,17 +201,19 @@ fn spawn(
         text: text_tx,
         saved: saved_rx,
     };
-    Ok((samples_tx, recording, thread))
+    Ok((recording, thread))
 }
 
 /// The life of one kept dictation: creates the folder if needed and the WAV under the first free
 /// name for `base`, writes the samples until the audio ends and completes the file, then waits for
 /// the recognised text and writes it next to the audio. A dictation without text and with less
-/// than MIN_SAMPLES of audio leaves no file. Then deletes the dictations beyond the newest KEEP,
-/// never this one. Returns whether everything there was to keep was saved.
+/// than MIN_SAMPLES of audio leaves no file. Only when this dictation was kept and fully saved does
+/// it then delete the dictations beyond the newest `newest`, never this one and never one named
+/// after it. Returns whether everything there was to keep was saved.
 fn record(
     dir: &Path,
     base: &str,
+    newest: usize,
     samples: std_mpsc::Receiver<Vec<i16>>,
     text: &std_mpsc::Receiver<String>,
 ) -> bool {
@@ -183,19 +232,33 @@ fn record(
     let mut saved = written.is_ok();
     // Empty when nothing was recognised, also when the dictation ended without handing it over.
     let text = text.recv().unwrap_or_default();
+    let mut kept = true;
     if !text.is_empty() {
-        if let Err(err) = fs::write(path(dir, &stem, "txt"), &text) {
+        if let Err(err) = write_new(&path(dir, &stem, "txt"), &text) {
             eprintln!("transcript {stem}.txt not saved: {err}");
             saved = false;
         }
     } else if written.as_ref().is_ok_and(|&count| count < MIN_SAMPLES) {
         // Nothing said and nothing recognised: no dictation to keep.
+        kept = false;
         if let Err(err) = fs::remove_file(path(dir, &stem, "wav")) {
             eprintln!("empty recording {stem}.wav not deleted: {err}");
         }
     }
-    prune(dir, KEEP, &stem);
+    // A dictation that left nothing, or failed, takes no older one's place.
+    if kept && saved {
+        prune(dir, newest, &stem);
+    }
     saved
+}
+
+/// Writes `text` to a new file at `path`; an existing file is never overwritten.
+fn write_new(path: &Path, text: &str) -> io::Result<()> {
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?
+        .write_all(text.as_bytes())
 }
 
 /// Takes the first free name for a dictation that started at `base` (base, base-2, base-3, …) by
@@ -230,29 +293,6 @@ fn path(dir: &Path, stem: &str, extension: &str) -> PathBuf {
     dir.join(format!("{stem}.{extension}"))
 }
 
-/// Hands every chunk of `input` on, unchanged and in order: to the returned receiver (the route)
-/// and a copy to `wav`. Neither waits for the other: a route that has stopped listening still gets
-/// the rest recorded, and a writer that failed is sent nothing more. When the input closes, both
-/// outputs close.
-pub fn tee(mut input: AudioRx, wav: std_mpsc::Sender<Vec<i16>>) -> AudioRx {
-    let (route_tx, route_rx) = mpsc::unbounded_channel();
-    // On the app's runtime: this is called from the thread that starts a dictation, outside any.
-    tauri::async_runtime::spawn(async move {
-        let mut wav = Some(wav);
-        while let Some(chunk) = input.recv().await {
-            let copy = wav.as_ref().map(|_| chunk.clone());
-            // A closed route only means it ended early (an error); the recording goes on.
-            let _ = route_tx.send(chunk);
-            if let (Some(writer), Some(copy)) = (&wav, copy) {
-                if writer.send(copy).is_err() {
-                    wav = None;
-                }
-            }
-        }
-    });
-    route_rx
-}
-
 /// Writes the samples that arrive until the channel closes, then completes the header. Returns
 /// the number of samples written. The channel is dropped on an error, so no more are sent.
 fn write_wav<W: Write + Seek>(out: W, samples: std_mpsc::Receiver<Vec<i16>>) -> io::Result<u64> {
@@ -276,7 +316,7 @@ struct WavWriter<W: Write + Seek> {
 
 impl<W: Write + Seek> WavWriter<W> {
     fn new(mut out: W) -> io::Result<Self> {
-        out.write_all(&audio::wav_header(TARGET_RATE, 0))?;
+        out.write_all(&header_for(0))?;
         Ok(Self {
             out,
             samples: 0,
@@ -299,10 +339,8 @@ impl<W: Write + Seek> WavWriter<W> {
 
     /// Writes the sizes so far into the header; the samples before it are written out first.
     fn patch(&mut self) -> io::Result<()> {
-        let data_len = u32::try_from(self.samples * 2).unwrap_or(u32::MAX);
         self.out.seek(SeekFrom::Start(0))?;
-        self.out
-            .write_all(&audio::wav_header(TARGET_RATE, data_len))?;
+        self.out.write_all(&header_for(self.samples * 2))?;
         self.out.seek(SeekFrom::End(0))?;
         self.out.flush()?;
         self.since_patch = 0;
@@ -313,6 +351,172 @@ impl<W: Write + Seek> WavWriter<W> {
         self.patch()?;
         Ok(self.out)
     }
+}
+
+/// The header of an own WAV with `data_bytes` bytes of samples; a size beyond what the header can
+/// name is capped.
+fn header_for(data_bytes: u64) -> Vec<u8> {
+    audio::wav_header(TARGET_RATE, u32::try_from(data_bytes).unwrap_or(u32::MAX))
+}
+
+/// Held closed while the startup repair runs; a recording makes its file only once it is open, so
+/// the repair can never touch the file of a running recording.
+static REPAIR: RepairGate = RepairGate::new();
+
+/// A gate that is open unless a repair runs.
+struct RepairGate {
+    running: Mutex<bool>,
+    finished: Condvar,
+}
+
+impl RepairGate {
+    const fn new() -> Self {
+        Self {
+            running: Mutex::new(false),
+            finished: Condvar::new(),
+        }
+    }
+
+    fn running(&self) -> MutexGuard<'_, bool> {
+        crate::lock(&self.running)
+    }
+
+    fn close(&self) {
+        *self.running() = true;
+    }
+
+    fn open(&self) {
+        *self.running() = false;
+        self.finished.notify_all();
+    }
+
+    #[cfg(test)]
+    fn is_closed(&self) -> bool {
+        *self.running()
+    }
+
+    /// Returns once no repair runs.
+    fn wait(&self) {
+        let mut running = self.running();
+        while *running {
+            running = self
+                .finished
+                .wait(running)
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+        }
+    }
+}
+
+/// Opens the gate when the repair ends, also when it panics.
+struct Reopen(&'static RepairGate);
+
+impl Drop for Reopen {
+    fn drop(&mut self) {
+        self.0.open();
+    }
+}
+
+/// Starts the crash repair of the recordings folder (see `repair`) on a thread of its own, for the
+/// files last modified before now. Not in a dry run, which changes no file. Recordings started
+/// meanwhile make their files once it has finished.
+pub fn repair_at_start(app: &AppHandle, dry_run: bool) {
+    let started = SystemTime::now();
+    let app = app.clone();
+    if let Some(Err(err)) = spawn_repair(&REPAIR, move || folder_path(&app), started, dry_run) {
+        eprintln!("recordings not checked for repair: {err}");
+    }
+}
+
+/// The thread of `repair_at_start`; None in a dry run. `gate` is closed before this returns and
+/// opened when the repair has finished.
+fn spawn_repair(
+    gate: &'static RepairGate,
+    folder: impl FnOnce() -> io::Result<PathBuf> + Send + 'static,
+    started: SystemTime,
+    dry_run: bool,
+) -> Option<io::Result<JoinHandle<()>>> {
+    if dry_run {
+        return None;
+    }
+    gate.close();
+    let reopen = Reopen(gate);
+    let thread = std::thread::Builder::new()
+        .name("recordings-repair".to_owned())
+        .spawn(move || {
+            let _reopen = reopen;
+            match folder() {
+                Ok(dir) => repair(&dir, started),
+                Err(err) => eprintln!("recordings folder unknown, not repaired: {err}"),
+            }
+        });
+    // A thread that did not start dropped `reopen` with its closure, which opened the gate.
+    Some(thread)
+}
+
+/// Matches the header of every own WAV in `dir` that was last modified before `started` to the
+/// file's length (see `repair_file`): a dictation cut off by a crash, a kill or a power loss then
+/// plays to its last sample. Failures are logged only; a missing folder has nothing to repair.
+fn repair(dir: &Path, started: SystemTime) {
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return,
+        Err(err) => {
+            eprintln!("recordings folder not read for repair: {err}");
+            return;
+        }
+    };
+    // A read error ends the listing: on Windows a failing ReadDir can keep returning errors.
+    for entry in entries.map_while(Result::ok) {
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        // Only regular files: a link is never followed.
+        let is_file = entry.file_type().is_ok_and(|kind| kind.is_file());
+        if !is_file || !name.ends_with(".wav") || stem_of(&name).is_none() {
+            continue;
+        }
+        match repair_file(&entry.path(), started) {
+            Ok(true) => eprintln!("recording {name} completed after an unfinished dictation"),
+            Ok(false) => {}
+            Err(err) => eprintln!("recording {name} not repaired: {err}"),
+        }
+    }
+}
+
+/// Writes the sizes that match its length into the header of the WAV at `path`, if it was last
+/// modified before `started`, has the app's own header and names other sizes. One handle serves
+/// the length, the header and the write. Returns whether it changed the file.
+fn repair_file(path: &Path, started: SystemTime) -> io::Result<bool> {
+    let mut file = OpenOptions::new().read(true).write(true).open(path)?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file() || metadata.modified()? >= started {
+        return Ok(false);
+    }
+    let mut header = [0; HEADER_LEN];
+    match file.read_exact(&mut header) {
+        Ok(()) => {}
+        Err(err) if err.kind() == io::ErrorKind::UnexpectedEof => return Ok(false),
+        Err(err) => return Err(err),
+    }
+    let Some(repaired) = repaired_header(&header, metadata.len()) else {
+        return Ok(false);
+    };
+    // Only the header is written; the samples after it stay as they are.
+    file.seek(SeekFrom::Start(0))?;
+    file.write_all(&repaired)?;
+    Ok(true)
+}
+
+/// The header an own WAV of `length` bytes must have: its samples are everything after the header,
+/// less an odd trailing byte (half a sample). None if `header` is not the app's own (16 kHz mono
+/// PCM16, 44 bytes) or already names those sizes.
+fn repaired_header(header: &[u8; HEADER_LEN], length: u64) -> Option<Vec<u8>> {
+    let own = header_for(0);
+    // Everything but the two sizes: RIFF, WAVE, the format chunk and the data tag.
+    let is_own = header[..4] == own[..4] && header[8..40] == own[8..40];
+    let data_bytes = length.checked_sub(HEADER_LEN as u64)? & !1;
+    let repaired = header_for(data_bytes);
+    (is_own && repaired[..] != header[..]).then_some(repaired)
 }
 
 /// The name for a dictation that starts now: the local time.
@@ -355,15 +559,24 @@ fn stem_of(name: &str) -> Option<&str> {
             byte == shape
         }
     });
-    let suffix_fits = suffix.is_empty()
-        || suffix
-            .strip_prefix('-')
-            .is_some_and(|number| !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()));
+    let suffix_fits =
+        suffix.is_empty() || suffix.strip_prefix('-').is_some_and(is_collision_number);
     (time_fits && suffix_fits).then_some(stem)
 }
 
+/// A collision number as `create` writes it: 2 to MAX_SUFFIX, in digits without a leading zero.
+fn is_collision_number(number: &str) -> bool {
+    let digits = !number.is_empty()
+        && !number.starts_with('0')
+        && number.bytes().all(|byte| byte.is_ascii_digit());
+    digits
+        && number
+            .parse::<u32>()
+            .is_ok_and(|n| (2..=MAX_SUFFIX).contains(&n))
+}
+
 /// Sorts stems by time, then by collision number: none counts as 1, so name-2 follows name and
-/// name-10 follows name-9. The stem itself breaks a tie (name-2 and name-02).
+/// name-10 follows name-9. The stem itself breaks a tie.
 fn order(stem: &str) -> (&str, u64, &str) {
     let (time, suffix) = stem.split_at(TIME_SHAPE.len());
     let number = suffix
@@ -373,7 +586,8 @@ fn order(stem: &str) -> (&str, u64, &str) {
 }
 
 /// The files to delete so that only the newest `keep` dictations stay. The dictation `current` is
-/// always kept, as one of them, even if its name sorts older (the clock was set back). Only names
+/// always kept, as one of them, even if its name sorts older (the clock was set back), and so is
+/// every dictation named after it (one that ended while this one's writing stalled). Only names
 /// this module writes count (see `stem_of`); no other file is ever returned.
 fn stale_files<'a>(names: &[&'a str], keep: usize, current: &str) -> Vec<&'a str> {
     let mut stems: Vec<&str> = names.iter().filter_map(|name| stem_of(name)).collect();
@@ -383,8 +597,13 @@ fn stale_files<'a>(names: &[&'a str], keep: usize, current: &str) -> Vec<&'a str
     if stems.contains(&current) {
         kept.insert(current);
     }
+    // None when `current` is no name of this module (no current dictation).
+    let current_order = stem_of(&format!("{current}.wav"))
+        .is_some()
+        .then(|| order(current));
     for stem in stems {
-        if kept.len() >= keep {
+        let after_current = current_order.is_some_and(|current| order(stem) > current);
+        if kept.len() >= keep && !after_current {
             break;
         }
         kept.insert(stem);
@@ -431,6 +650,8 @@ mod tests {
     use crate::i18n::Language;
 
     const BASE: &str = "2026-12-13_10-00-00";
+    /// The largest choice of "Keep recordings"; the number the first build always kept.
+    const KEEP: usize = 20;
 
     /// A fresh, empty folder for one test.
     fn temp_dir(name: &str) -> PathBuf {
@@ -522,7 +743,7 @@ mod tests {
             text_tx.send(text.to_owned()).unwrap();
         }
         drop(text_tx);
-        record(dir, BASE, samples_rx, &text_rx)
+        record(dir, BASE, KEEP, samples_rx, &text_rx)
     }
 
     fn wav_name() -> String {
@@ -631,24 +852,20 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    /// Called outside any runtime, as the thread that starts a dictation does.
+    /// The capture sends its copy on a channel (audio.rs); the WAV holds exactly those samples, in
+    /// order, and the transcript the whole text.
     #[test]
-    fn the_route_gets_every_chunk_unchanged_and_the_wav_holds_exactly_those_samples() {
-        let dir = temp_dir("tee");
+    fn the_wav_holds_exactly_the_samples_the_capture_sent() {
+        let dir = temp_dir("copy");
         let folder = dir.clone();
-        let (wav, recording, thread) = spawn(move || Ok(folder), BASE.to_owned()).unwrap();
-        let (audio_tx, audio_rx) = mpsc::unbounded_channel();
-        let mut route = tee(audio_rx, wav);
+        let (copy_tx, copy_rx) = std_mpsc::channel();
+        let (recording, thread) =
+            spawn(move || Ok(folder), copy_rx, BASE.to_owned(), KEEP).unwrap();
         let input = chunks(50, 160);
         for chunk in &input {
-            audio_tx.send(chunk.clone()).unwrap();
+            copy_tx.send(chunk.clone()).unwrap();
         }
-        drop(audio_tx);
-        let mut routed = Vec::new();
-        while let Some(chunk) = route.blocking_recv() {
-            routed.push(chunk);
-        }
-        assert_eq!(routed, input, "the route must get every chunk in order");
+        drop(copy_tx);
         let saving = recording.save_transcript("Hallo Welt.".to_owned());
         thread.join().unwrap();
         assert!(tauri::async_runtime::block_on(saving.saved()));
@@ -660,29 +877,6 @@ mod tests {
             fs::read_to_string(dir.join(txt_name())).unwrap(),
             "Hallo Welt."
         );
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn a_route_that_ended_early_still_gets_the_whole_dictation_recorded() {
-        let dir = temp_dir("routegone");
-        let folder = dir.clone();
-        let (wav, recording, thread) = spawn(move || Ok(folder), BASE.to_owned()).unwrap();
-        let (audio_tx, audio_rx) = mpsc::unbounded_channel();
-        drop(tee(audio_rx, wav));
-        let input = chunks(60, 160);
-        for chunk in &input {
-            audio_tx.send(chunk.clone()).unwrap();
-        }
-        drop(audio_tx);
-        // The route failed before it recognised anything.
-        let saving = recording.save_transcript(String::new());
-        thread.join().unwrap();
-        assert!(tauri::async_runtime::block_on(saving.saved()));
-        let (_, data, samples) = read_wav(&fs::read(dir.join(wav_name())).unwrap());
-        assert_eq!(samples, input.concat());
-        assert_eq!(data as usize, samples.len() * 2);
-        assert_eq!(names_in(&dir), [wav_name()], "no transcript without text");
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -748,13 +942,21 @@ mod tests {
         let inside = blocker.join("recordings");
         assert!(!run_record(&inside, &chunks(60, 160), Some("Hallo.")));
         // Through the thread, the end of the dictation learns it.
-        let (samples, recording, thread) = spawn(move || Ok(inside), BASE.to_owned()).unwrap();
+        let (samples, samples_rx) = std_mpsc::channel();
+        let (recording, thread) =
+            spawn(move || Ok(inside), samples_rx, BASE.to_owned(), KEEP).unwrap();
         drop(samples);
         let saving = recording.save_transcript("Hallo.".to_owned());
         thread.join().unwrap();
         assert!(!tauri::async_runtime::block_on(saving.saved()));
-        let unknown = spawn(|| Err(io::Error::other("no folder")), BASE.to_owned());
-        let (_, recording, thread) = unknown.unwrap();
+        let (_samples, samples_rx) = std_mpsc::channel();
+        let unknown = spawn(
+            || Err(io::Error::other("no folder")),
+            samples_rx,
+            BASE.to_owned(),
+            KEEP,
+        );
+        let (recording, thread) = unknown.unwrap();
         let saving = recording.save_transcript("Hallo.".to_owned());
         thread.join().unwrap();
         assert!(!tauri::async_runtime::block_on(saving.saved()));
@@ -767,7 +969,9 @@ mod tests {
     fn a_transcript_that_cannot_be_written_counts_as_not_saved() {
         let dir = temp_dir("txtblocked");
         let folder = dir.clone();
-        let (samples, recording, thread) = spawn(move || Ok(folder), BASE.to_owned()).unwrap();
+        let (samples, samples_rx) = std_mpsc::channel();
+        let (recording, thread) =
+            spawn(move || Ok(folder), samples_rx, BASE.to_owned(), KEEP).unwrap();
         // Once the WAV has its name, a folder takes the transcript's.
         let wav = dir.join(wav_name());
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -823,11 +1027,9 @@ mod tests {
         let current = "2026-12-13_10-00-00";
         let mut names = files_of(&seconds(10, KEEP as u32));
         names.extend(files_of(&[current.to_owned()]));
-        // It is one of the twenty: the oldest of the others goes instead.
-        assert_eq!(
-            sorted(stale_files(&as_strs(&names), KEEP, current)),
-            ["2026-12-13_10-00-10.txt", "2026-12-13_10-00-10.wav"]
-        );
+        // It is one of the twenty, and the others are named after it, so none of them goes
+        // (review fix R1: a dictation named after the current one is never deleted).
+        assert!(stale_files(&as_strs(&names), KEEP, current).is_empty());
         // A current dictation that left no file takes no place.
         let others = files_of(&seconds(10, KEEP as u32));
         assert!(stale_files(&as_strs(&others), KEEP, current).is_empty());
@@ -844,11 +1046,13 @@ mod tests {
         let left = names_in(&dir);
         assert!(left.contains(&wav_name()), "{left:?}");
         assert!(left.contains(&txt_name()), "{left:?}");
+        // All twenty are named after it, so none of them goes (review fix R1): after a clock set
+        // back the folder keeps too much rather than losing a dictation.
         assert!(
-            !left.contains(&"2026-12-13_10-00-10.wav".to_owned()),
+            left.contains(&"2026-12-13_10-00-10.wav".to_owned()),
             "{left:?}"
         );
-        assert_eq!(left.len(), KEEP * 2);
+        assert_eq!(left.len(), KEEP * 2 + 2);
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -917,14 +1121,529 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    /// The number is the choice next to it, so the hint names none (merged spec M8).
     #[test]
-    fn the_hint_names_the_number_of_dictations_kept() {
-        for language in [Language::En, Language::De] {
+    fn the_hint_names_audio_and_text_and_no_number() {
+        for (language, audio, text) in [
+            (Language::En, "audio", "text"),
+            (Language::De, "Audio", "Text"),
+        ] {
             let hint = i18n::table(language)
                 .get("recordings.keepHint")
                 .cloned()
                 .unwrap_or_default();
-            assert!(hint.contains(&KEEP.to_string()), "{language:?}: {hint}");
+            assert!(
+                hint.contains(audio) && hint.contains(text),
+                "{language:?}: {hint}"
+            );
+            assert!(
+                !hint.chars().any(|ch| ch.is_ascii_digit()),
+                "{language:?} names a number: {hint}"
+            );
         }
+    }
+    // Merged spec 2026-12-13 (M3, M7, AC-07, AC-09, AC-11, AC-13, AC-14).
+
+    /// Runs one whole kept dictation that started at `base` with text, keeping the newest `newest`.
+    fn run_record_keeping(dir: &Path, base: &str, newest: usize) -> bool {
+        let (samples_tx, samples_rx) = std_mpsc::channel();
+        for chunk in chunks(60, 160) {
+            samples_tx.send(chunk).unwrap();
+        }
+        drop(samples_tx);
+        let (text_tx, text_rx) = std_mpsc::channel();
+        text_tx.send("Text.".to_owned()).unwrap();
+        record(dir, base, newest, samples_rx, &text_rx)
+    }
+
+    #[test]
+    fn each_choice_keeps_the_newest_dictations_with_both_files_and_nothing_else() {
+        for newest in [1, 5, 10, 20] {
+            let dir = temp_dir(&format!("newest{newest}"));
+            // Twenty-two earlier dictations, one without a transcript, and files of others.
+            let earlier = seconds(10, 22);
+            for name in files_of(&earlier) {
+                fs::write(dir.join(name), "x").unwrap();
+            }
+            fs::remove_file(dir.join(format!("{}.txt", earlier[21]))).unwrap();
+            fs::write(dir.join("notes.txt"), "mine").unwrap();
+            fs::write(dir.join("2026-12-13_10-00-59.mp3"), "mine").unwrap();
+            let current = "2026-12-13_10-00-40";
+            assert!(run_record_keeping(&dir, current, newest), "{newest}");
+            let mut expected = files_of(&[current.to_owned()]);
+            // The current one and the newest others up to the number.
+            let mut others = earlier.clone();
+            others.reverse();
+            for stem in others.iter().take(newest - 1) {
+                expected.push(format!("{stem}.wav"));
+                if stem != &earlier[21] {
+                    expected.push(format!("{stem}.txt"));
+                }
+            }
+            expected.push("notes.txt".to_owned());
+            expected.push("2026-12-13_10-00-59.mp3".to_owned());
+            expected.sort_unstable();
+            assert_eq!(names_in(&dir), expected, "keeping {newest}");
+            let _ = fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[test]
+    fn keeping_one_keeps_only_the_current_dictation() {
+        let dir = temp_dir("keepone");
+        let earlier: Vec<String> = (0..3)
+            .map(|second| format!("2026-12-13_09-00-{second:02}"))
+            .collect();
+        for name in files_of(&earlier) {
+            fs::write(dir.join(name), "x").unwrap();
+        }
+        assert!(run_record_keeping(&dir, BASE, 1));
+        assert_eq!(names_in(&dir), [txt_name(), wav_name()]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A slow disk does not hold up the end of the dictation: after SAVED_WAIT it ends, and a
+    /// recording still being written counts as saved.
+    #[tokio::test(start_paused = true)]
+    async fn the_end_waits_at_most_two_seconds_for_the_recording() {
+        let (saved_tx, saved_rx) = oneshot::channel::<bool>();
+        let started = tokio::time::Instant::now();
+        assert!(Saving(saved_rx).saved().await);
+        assert_eq!(started.elapsed(), SAVED_WAIT);
+        assert_eq!(SAVED_WAIT, Duration::from_secs(2));
+        drop(saved_tx);
+    }
+
+    /// The bytes of an own WAV: the header naming `data_bytes`, then `samples` and `tail`.
+    fn own_wav(data_bytes: u64, samples: &[i16], tail: &[u8]) -> Vec<u8> {
+        let mut bytes = header_for(data_bytes);
+        audio::extend_pcm(&mut bytes, samples);
+        bytes.extend_from_slice(tail);
+        bytes
+    }
+
+    fn set_modified(path: &Path, time: SystemTime) {
+        File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(time)
+            .unwrap();
+    }
+
+    #[test]
+    fn a_crash_left_wav_is_completed_at_start_and_nothing_else_is_touched() {
+        let dir = temp_dir("repair");
+        let started = SystemTime::now();
+        let before = started - Duration::from_secs(3_600);
+        let samples: Vec<i16> = (0..4_000).map(|i| (i * 7) as i16).collect();
+        let full = (samples.len() * 2) as u64;
+        // name, bytes, whether the repair changes it
+        let files: Vec<(&str, Vec<u8>, bool)> = vec![
+            // Cut off before the first update: the header names no samples.
+            ("2026-12-13_09-00-00.wav", own_wav(0, &samples, &[]), true),
+            // Cut off after an update, with more samples since.
+            (
+                "2026-12-13_09-00-01.wav",
+                own_wav(1_000, &samples, &[]),
+                true,
+            ),
+            // Cut off in the middle of a sample: the odd byte stays out of the data size.
+            (
+                "2026-12-13_09-00-02-2.wav",
+                own_wav(0, &samples, &[0x55]),
+                true,
+            ),
+            // The header was written, the samples it names were not (power loss).
+            (
+                "2026-12-13_09-00-03.wav",
+                own_wav(full + 400, &samples, &[]),
+                true,
+            ),
+            // A complete one.
+            (
+                "2026-12-13_09-00-04.wav",
+                own_wav(full, &samples, &[]),
+                false,
+            ),
+            // The own name, but not a WAV.
+            (
+                "2026-12-13_09-00-05.wav",
+                b"not a recording at all, but long enough for a header".to_vec(),
+                false,
+            ),
+            // The own name, a WAV, but not the app's format (8 kHz).
+            (
+                "2026-12-13_09-00-06.wav",
+                {
+                    let mut other = own_wav(0, &samples, &[]);
+                    other[24..28].copy_from_slice(&8_000u32.to_le_bytes());
+                    other
+                },
+                false,
+            ),
+            // The own name, shorter than a header.
+            ("2026-12-13_09-00-07.wav", b"RIFF".to_vec(), false),
+            // A short WAV under another name.
+            ("notes.wav", own_wav(0, &samples, &[]), false),
+            // The transcript of an own name.
+            ("2026-12-13_09-00-00.txt", b"Text.".to_vec(), false),
+        ];
+        for (name, bytes, _) in &files {
+            fs::write(dir.join(name), bytes).unwrap();
+            set_modified(&dir.join(name), before);
+        }
+        // A dictation of this start, still being written.
+        let current = "2026-12-13_11-00-00.wav";
+        let current_bytes = own_wav(0, &samples, &[]);
+        fs::write(dir.join(current), &current_bytes).unwrap();
+        set_modified(&dir.join(current), started + Duration::from_secs(1));
+
+        repair(&dir, started);
+
+        for (name, bytes, repaired) in &files {
+            let now = fs::read(dir.join(name)).unwrap();
+            if *repaired {
+                let (riff, data, read) = read_wav(&now);
+                let expected = (bytes.len() as u32 - 44) & !1;
+                assert_eq!(data, expected, "{name}: data size");
+                assert_eq!(riff, 36 + expected, "{name}: RIFF size");
+                assert_eq!(read, samples, "{name}: samples changed");
+                assert_eq!(
+                    now[44..],
+                    bytes[44..],
+                    "{name}: bytes after the header changed"
+                );
+                assert_eq!(now[8..40], bytes[8..40], "{name}: format changed");
+            } else {
+                assert_eq!(&now, bytes, "{name} must stay byte for byte");
+            }
+        }
+        assert_eq!(
+            fs::read(dir.join(current)).unwrap(),
+            current_bytes,
+            "a file modified after the start must not be touched"
+        );
+        // A second start finds nothing more to do.
+        let repaired: Vec<Vec<u8>> = files
+            .iter()
+            .map(|(name, ..)| fs::read(dir.join(name)).unwrap())
+            .collect();
+        repair(&dir, SystemTime::now() + Duration::from_secs(60));
+        let again: Vec<Vec<u8>> = files
+            .iter()
+            .map(|(name, ..)| fs::read(dir.join(name)).unwrap())
+            .collect();
+        assert_eq!(again, repaired);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_missing_folder_has_nothing_to_repair() {
+        let dir = temp_dir("repairnone");
+        repair(&dir.join("recordings"), SystemTime::now());
+        assert!(
+            !dir.join("recordings").exists(),
+            "the repair must not make the folder"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_dry_run_repairs_nothing_at_start() {
+        let dir = temp_dir("repairdry");
+        let name = dir.join("2026-12-13_09-00-00.wav");
+        let short = own_wav(0, &[1, 2, 3], &[]);
+        fs::write(&name, &short).unwrap();
+        set_modified(&name, SystemTime::now() - Duration::from_secs(60));
+        let folder = dir.clone();
+        static GATE: RepairGate = RepairGate::new();
+        assert!(spawn_repair(&GATE, move || Ok(folder), SystemTime::now(), true).is_none());
+        assert!(!GATE.is_closed(), "a dry run must not hold recordings back");
+        assert_eq!(
+            fs::read(&name).unwrap(),
+            short,
+            "a dry run changed the file"
+        );
+        // Without the dry run, the same start repairs it.
+        let folder = dir.clone();
+        spawn_repair(&GATE, move || Ok(folder), SystemTime::now(), false)
+            .unwrap()
+            .unwrap()
+            .join()
+            .unwrap();
+        let (_, data, _) = read_wav(&fs::read(&name).unwrap());
+        assert_eq!(data, 6);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn opening_creates_a_missing_folder_then_opens_it() {
+        let dir = temp_dir("open");
+        let folder = dir.join("recordings");
+        let mut opened = Vec::new();
+        let result = open_with(&folder, |path| {
+            opened.push((path.to_path_buf(), path.is_dir()));
+            Ok(())
+        });
+        assert_eq!(result, Ok(()));
+        assert_eq!(
+            opened,
+            [(folder.clone(), true)],
+            "opened once, after it was created"
+        );
+        // An existing folder is opened as it is.
+        fs::write(folder.join("keep.txt"), b"x").unwrap();
+        assert_eq!(open_with(&folder, |_| Ok(())), Ok(()));
+        assert_eq!(fs::read(folder.join("keep.txt")).unwrap(), b"x");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_folder_that_does_not_open_gives_the_message_with_its_path() {
+        let dir = temp_dir("openfail");
+        let folder = dir.join("recordings");
+        let result = open_with(&folder, |_| Err(io::Error::other("no explorer")));
+        let path = folder.display().to_string();
+        assert_eq!(
+            result,
+            Err(i18n::text_with("recordings.openFailed", &[("path", &path)]))
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_created_is_not_opened_and_says_so() {
+        let dir = temp_dir("openblocked");
+        let blocker = dir.join("local");
+        fs::write(&blocker, b"not a folder").unwrap();
+        let folder = blocker.join("recordings");
+        let mut opened = false;
+        let result = open_with(&folder, |_| {
+            opened = true;
+            Ok(())
+        });
+        let path = folder.display().to_string();
+        assert_eq!(
+            result,
+            Err(i18n::text_with(
+                "recordings.folderFailed",
+                &[("path", &path)]
+            ))
+        );
+        assert!(!opened, "a folder that is not there must not be opened");
+        let _ = fs::remove_dir_all(&dir);
+    }
+    // Review fixes 2026-12-13 (R1 to R5).
+
+    /// Runs one kept dictation that started at BASE with `audio` and `text`, keeping the newest one.
+    fn run_record_one(dir: &Path, audio: &[Vec<i16>], text: &str) -> bool {
+        let (samples_tx, samples_rx) = std_mpsc::channel();
+        for chunk in audio {
+            samples_tx.send(chunk.clone()).unwrap();
+        }
+        drop(samples_tx);
+        let (text_tx, text_rx) = std_mpsc::channel();
+        text_tx.send(text.to_owned()).unwrap();
+        record(dir, BASE, 1, samples_rx, &text_rx)
+    }
+
+    /// Writes both files of each stem.
+    fn put(dir: &Path, stems: &[&str]) {
+        for stem in stems {
+            fs::write(dir.join(format!("{stem}.wav")), "x").unwrap();
+            fs::write(dir.join(format!("{stem}.txt")), "x").unwrap();
+        }
+    }
+
+    /// R1: a recording whose writing stalled ends after a newer dictation; it must not delete it.
+    #[test]
+    fn a_dictation_named_after_the_current_one_is_never_pruned() {
+        let dir = temp_dir("newer");
+        put(&dir, &["2026-12-13_09-00-00", "2026-12-13_10-00-30"]);
+        assert!(run_record_keeping(&dir, BASE, 1));
+        assert_eq!(
+            names_in(&dir),
+            [
+                txt_name(),
+                wav_name(),
+                "2026-12-13_10-00-30.txt".to_owned(),
+                "2026-12-13_10-00-30.wav".to_owned(),
+            ],
+            "the newer dictation must stay and the older one go"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// R2: a dictation that leaves nothing takes no older dictation's place.
+    #[test]
+    fn a_dictation_that_leaves_nothing_prunes_nothing() {
+        let just_short = (MIN_SAMPLES / 160) as usize - 1;
+        for (name, audio) in [
+            ("nothing-silent", Vec::new()),
+            ("nothing-short", chunks(just_short, 160)),
+        ] {
+            let dir = temp_dir(name);
+            put(&dir, &["2026-12-13_09-00-00", "2026-12-13_09-00-01"]);
+            let before = names_in(&dir);
+            assert!(run_record_one(&dir, &audio, ""), "{name}");
+            assert_eq!(names_in(&dir), before, "{name}: nothing may be deleted");
+            let _ = fs::remove_dir_all(&dir);
+        }
+    }
+
+    /// Starts a recording at BASE in `dir` keeping `newest`, and waits until its WAV exists.
+    fn started_recording(
+        dir: &Path,
+        newest: usize,
+    ) -> (std_mpsc::Sender<Vec<i16>>, Recording, JoinHandle<()>) {
+        let folder = dir.to_path_buf();
+        let (samples, samples_rx) = std_mpsc::channel();
+        let (recording, thread) =
+            spawn(move || Ok(folder), samples_rx, BASE.to_owned(), newest).unwrap();
+        let wav = dir.join(wav_name());
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !wav.exists() {
+            assert!(Instant::now() < deadline, "the WAV was not created");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        (samples, recording, thread)
+    }
+
+    /// R2: a dictation whose transcript failed prunes nothing.
+    #[test]
+    fn a_dictation_that_was_not_fully_saved_prunes_nothing() {
+        let dir = temp_dir("failedprune");
+        put(&dir, &["2026-12-13_09-00-00", "2026-12-13_09-00-01"]);
+        let (samples, recording, thread) = started_recording(&dir, 1);
+        // A folder takes the transcript's name, so it cannot be written.
+        fs::create_dir(dir.join(txt_name())).unwrap();
+        for chunk in chunks(60, 160) {
+            samples.send(chunk).unwrap();
+        }
+        drop(samples);
+        let saving = recording.save_transcript("Hallo.".to_owned());
+        thread.join().unwrap();
+        assert!(!tauri::async_runtime::block_on(saving.saved()));
+        for stem in ["2026-12-13_09-00-00", "2026-12-13_09-00-01"] {
+            assert!(
+                dir.join(format!("{stem}.wav")).exists(),
+                "{stem} was deleted"
+            );
+            assert!(
+                dir.join(format!("{stem}.txt")).exists(),
+                "{stem} was deleted"
+            );
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// R4: a file that appeared under the transcript's name is never overwritten.
+    #[test]
+    fn an_existing_transcript_is_never_overwritten() {
+        let dir = temp_dir("txtexists");
+        let (samples, recording, thread) = started_recording(&dir, KEEP);
+        fs::write(dir.join(txt_name()), "older").unwrap();
+        for chunk in chunks(60, 160) {
+            samples.send(chunk).unwrap();
+        }
+        drop(samples);
+        let saving = recording.save_transcript("Neu.".to_owned());
+        thread.join().unwrap();
+        assert!(
+            !tauri::async_runtime::block_on(saving.saved()),
+            "a transcript that could not be written counts as not saved"
+        );
+        assert_eq!(fs::read_to_string(dir.join(txt_name())).unwrap(), "older");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// R3: only the collision numbers `create` writes (2 to 999, no leading zero) are own names.
+    #[test]
+    fn only_the_collision_numbers_the_app_writes_are_its_own() {
+        for number in ["2", "9", "10", "999"] {
+            let name = format!("{BASE}-{number}.wav");
+            assert_eq!(stem_of(&name), name.strip_suffix(".wav"), "{name}");
+        }
+        let foreign: Vec<String> = ["0", "1", "02", "002", "1000", "+2", "2 "]
+            .iter()
+            .flat_map(|number| {
+                [
+                    format!("{BASE}-{number}.wav"),
+                    format!("{BASE}-{number}.txt"),
+                ]
+            })
+            .collect();
+        for name in &foreign {
+            assert_eq!(stem_of(name), None, "{name}");
+        }
+        assert!(stale_files(&as_strs(&foreign), 0, "").is_empty());
+        // Nor are they repaired.
+        let dir = temp_dir("foreignrepair");
+        let short = own_wav(0, &[1, 2, 3], &[]);
+        for number in ["0", "1", "02", "1000"] {
+            let path = dir.join(format!("{BASE}-{number}.wav"));
+            fs::write(&path, &short).unwrap();
+            set_modified(&path, SystemTime::now() - Duration::from_secs(60));
+        }
+        repair(&dir, SystemTime::now());
+        for number in ["0", "1", "02", "1000"] {
+            assert_eq!(
+                fs::read(dir.join(format!("{BASE}-{number}.wav"))).unwrap(),
+                short,
+                "-{number}"
+            );
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// R5: a recording started while the startup repair runs makes its file only once the repair
+    /// has finished; its chunks wait meanwhile and all reach the file.
+    #[test]
+    fn a_recording_started_during_the_repair_waits_for_it() {
+        static GATE: RepairGate = RepairGate::new();
+        let dir = temp_dir("repairwait");
+        // A repair that runs until the test lets it finish.
+        let (finish, finished) = std_mpsc::channel::<()>();
+        let folder = dir.clone();
+        let repair_thread = spawn_repair(
+            &GATE,
+            move || {
+                let _ = finished.recv();
+                Ok(folder)
+            },
+            SystemTime::now(),
+            false,
+        )
+        .unwrap()
+        .unwrap();
+        assert!(
+            GATE.is_closed(),
+            "the gate must be closed before the repair thread runs"
+        );
+        let folder = dir.clone();
+        let (samples, samples_rx) = std_mpsc::channel();
+        let (recording, thread) =
+            spawn_after(&GATE, move || Ok(folder), samples_rx, BASE.to_owned(), KEEP).unwrap();
+        let input = chunks(60, 160);
+        for chunk in &input {
+            samples.send(chunk.clone()).unwrap();
+        }
+        drop(samples);
+        // Not a fixed proof, but a window in which a recording that does not wait makes its file.
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(
+            !dir.join(wav_name()).exists(),
+            "the recording made its file while the repair ran"
+        );
+        finish.send(()).unwrap();
+        repair_thread.join().unwrap();
+        assert!(!GATE.is_closed(), "the gate must open when the repair ends");
+        let saving = recording.save_transcript("Hallo.".to_owned());
+        thread.join().unwrap();
+        assert!(tauri::async_runtime::block_on(saving.saved()));
+        let (_, _, samples) = read_wav(&fs::read(dir.join(wav_name())).unwrap());
+        assert_eq!(samples, input.concat());
+        let _ = fs::remove_dir_all(&dir);
     }
 }

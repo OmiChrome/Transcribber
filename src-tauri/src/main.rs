@@ -32,8 +32,8 @@ use crate::i18n::{text, Language};
 use crate::session::Phase;
 use crate::settings::{Hotkey, Settings};
 
-/// Command-line flag for testing: everything runs, but nothing is typed, Enter is never pressed and
-/// the clipboard is never touched.
+/// Command-line flag for testing: everything runs, but nothing is typed, Enter is never pressed,
+/// the clipboard is never touched and no recording is written, deleted or repaired.
 const DRY_RUN_FLAG: &str = "--dry-run";
 /// Tells both windows the new string table after the app language changed.
 const LANGUAGE_EVENT: &str = "app://language";
@@ -229,14 +229,15 @@ async fn list_microphones() -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Opens the folder of the kept dictations in Explorer, creating it if it is missing.
+/// Opens the folder of the kept dictations in Explorer, creating it if it is missing. The error is
+/// the message for the status line, with the next step.
 #[tauri::command]
 async fn open_recordings_folder(app: AppHandle) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || recordings::open_folder(&app))
         .await
         .unwrap_or_else(|err| {
             eprintln!("recordings folder task failed: {err}");
-            Err(text("recordings.openFailed"))
+            Err(text("error.unexpected"))
         })
 }
 
@@ -451,6 +452,9 @@ fn main() {
             build_tray(app.handle())?;
             tray::set_shown(app.handle(), saved.show_tray_icon);
             overlay::prepare(app.handle());
+            // Before any dictation can start, so its file is never mistaken for an unfinished one.
+            // A second start never gets here: the single-instance plugin ends it first.
+            recordings::repair_at_start(app.handle(), dry_run);
             // Keeps the Run entry pointing at the executable that is running now.
             if let Err(message) = sync_autostart(autostart_enabled) {
                 eprintln!("{message}");

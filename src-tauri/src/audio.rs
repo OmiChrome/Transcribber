@@ -15,6 +15,9 @@ pub const TARGET_RATE: u32 = 16_000;
 pub type LevelCallback = Box<dyn FnMut(f32) + Send>;
 /// Called when the stream fails while running (device unplugged, driver error).
 pub type ErrorCallback = Box<dyn FnMut(String) + Send>;
+/// Where the capture sends the recording's copy of each chunk: an unbounded channel, so sending
+/// never waits.
+pub type CopyTx = std_mpsc::Sender<Vec<i16>>;
 
 /// Names of all input devices, in the order Windows reports them.
 pub fn input_devices() -> Vec<String> {
@@ -47,9 +50,12 @@ impl Capture {
 }
 
 /// Starts capturing on its own thread (cpal streams are not `Send`). Returns once the stream runs.
+/// Each chunk goes to the route on `audio_tx`, and a copy of it on `copy_tx` when the dictation is
+/// kept (recordings.rs). Both channels close when the capture ends.
 pub fn start(
     device_name: Option<&str>,
     audio_tx: UnboundedSender<Vec<i16>>,
+    copy_tx: Option<CopyTx>,
     on_level: LevelCallback,
     on_error: ErrorCallback,
 ) -> Result<Capture, String> {
@@ -59,7 +65,13 @@ pub fn start(
     let thread = std::thread::Builder::new()
         .name("audio-capture".to_owned())
         .spawn(move || {
-            let stream = match build_stream(device_name.as_deref(), audio_tx, on_level, on_error) {
+            let stream = match build_stream(
+                device_name.as_deref(),
+                audio_tx,
+                copy_tx,
+                on_level,
+                on_error,
+            ) {
                 Ok(stream) => stream,
                 Err(err) => {
                     let _ = ready_tx.send(Err(err));
@@ -111,6 +123,7 @@ fn find_device(name: Option<&str>) -> Result<cpal::Device, String> {
 fn build_stream(
     name: Option<&str>,
     audio_tx: UnboundedSender<Vec<i16>>,
+    copy_tx: Option<CopyTx>,
     on_level: LevelCallback,
     mut on_error: ErrorCallback,
 ) -> Result<cpal::Stream, String> {
@@ -125,6 +138,7 @@ fn build_stream(
         channels: usize::from(stream_config.channels.max(1)),
         resampler: Resampler::new(stream_config.sample_rate.0, TARGET_RATE),
         audio_tx,
+        copy_tx,
         on_level,
         mono: Vec::new(),
     };
@@ -166,6 +180,9 @@ struct Pipeline {
     channels: usize,
     resampler: Resampler,
     audio_tx: UnboundedSender<Vec<i16>>,
+    /// The recording's copy of each chunk, when the dictation is kept. The callback only clones the
+    /// chunk and hands it on without waiting; the file is written on the recording's own thread.
+    copy_tx: Option<CopyTx>,
     on_level: LevelCallback,
     mono: Vec<f32>,
 }
@@ -181,8 +198,15 @@ impl Pipeline {
         let mut out = Vec::with_capacity(self.mono.len() / 2 + 2);
         self.resampler.process(&self.mono, &mut out);
         if !out.is_empty() {
+            let copy = self.copy_tx.as_ref().map(|copy_tx| (copy_tx, out.clone()));
             // A closed receiver only means the session is ending.
             let _ = self.audio_tx.send(out);
+            // A closed recording (it failed) is sent nothing more.
+            if let Some((copy_tx, copy)) = copy {
+                if copy_tx.send(copy).is_err() {
+                    self.copy_tx = None;
+                }
+            }
         }
     }
 }
@@ -314,5 +338,203 @@ mod tests {
     fn clamps_out_of_range_samples() {
         assert_eq!(to_i16(2.0), i16::MAX);
         assert_eq!(to_i16(-2.0), -i16::MAX);
+    }
+
+    // Keep recordings (merged spec 2026-12-13, M5, AC-03, AC-05, AC-12): the capture copies each
+    // chunk for the recording; the route gets its chunks directly and the same with or without it.
+
+    /// A changing 48 kHz stereo signal: one second, so the resampler produces many chunks.
+    fn stereo_second() -> Vec<f32> {
+        (0..96_000)
+            .map(|i| ((i as f32) * 0.013).sin() * 0.6)
+            .collect()
+    }
+
+    fn pipeline(audio_tx: UnboundedSender<Vec<i16>>, copy_tx: Option<CopyTx>) -> Pipeline {
+        Pipeline {
+            channels: 2,
+            resampler: Resampler::new(48_000, TARGET_RATE),
+            audio_tx,
+            copy_tx,
+            on_level: Box::new(|_| {}),
+            mono: Vec::new(),
+        }
+    }
+
+    /// Feeds `input` through a pipeline in callback-sized pieces (882 values: a 9 ms callback at
+    /// 48 kHz stereo); returns the chunks the route received and those the copy received.
+    fn run_pipeline(record: bool, input: &[f32]) -> (Vec<Vec<i16>>, Option<Vec<Vec<i16>>>) {
+        let (audio_tx, mut audio_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (copy_tx, copy_rx) = std_mpsc::channel();
+        let mut pipeline = pipeline(audio_tx, record.then_some(copy_tx));
+        for piece in input.chunks(882) {
+            pipeline.push(piece.iter().copied());
+        }
+        drop(pipeline);
+        let mut route = Vec::new();
+        while let Ok(chunk) = audio_rx.try_recv() {
+            route.push(chunk);
+        }
+        let copy = record.then(|| copy_rx.try_iter().collect());
+        (route, copy)
+    }
+
+    #[test]
+    fn a_kept_dictation_gets_a_copy_of_every_chunk_and_the_route_gets_the_same_chunks() {
+        let input = stereo_second();
+        let (route_without, copy_without) = run_pipeline(false, &input);
+        let (route_with, copy_with) = run_pipeline(true, &input);
+        assert!(copy_without.is_none());
+        assert!(route_without.len() > 100, "{} chunks", route_without.len());
+        assert_eq!(
+            route_with, route_without,
+            "the route must receive the same chunks in the same order with a recording"
+        );
+        assert_eq!(
+            copy_with.as_ref(),
+            Some(&route_with),
+            "the copy must hold exactly the chunks the route received, in order"
+        );
+    }
+
+    /// The capture's copy goes through the recording's thread into the WAV (recordings.rs): the
+    /// file holds every sample the capture delivered, also when the route stopped listening early
+    /// (a route error), and the route gets the same chunks either way.
+    #[test]
+    fn the_wav_holds_every_sample_the_capture_delivered_also_after_the_route_ended_early() {
+        // Two seconds, so the part before the route's end is a dictation worth keeping by itself.
+        let input = stereo_second().repeat(2);
+        let (route_without, _) = run_pipeline(false, &input);
+        for route_ends_early in [false, true] {
+            let dir = std::env::temp_dir().join(format!(
+                "transcribber-test-audio-copy-{route_ends_early}-{}",
+                std::process::id()
+            ));
+            let _ = std::fs::remove_dir_all(&dir);
+            let (audio_tx, mut audio_rx) = tokio::sync::mpsc::unbounded_channel();
+            let (copy_tx, copy_rx) = std_mpsc::channel();
+            let folder = dir.clone();
+            let (recording, thread) = crate::recordings::spawn(
+                move || Ok(folder),
+                copy_rx,
+                "2026-12-13_10-00-00".to_owned(),
+                5,
+            )
+            .unwrap();
+            let mut pipeline = pipeline(audio_tx, Some(copy_tx));
+            let pieces: Vec<&[f32]> = input.chunks(882).collect();
+            let mut route = Vec::new();
+            for (index, piece) in pieces.iter().enumerate() {
+                if route_ends_early && index == pieces.len() / 2 {
+                    audio_rx.close();
+                }
+                pipeline.push(piece.iter().copied());
+            }
+            // The capture ends: both channels close.
+            drop(pipeline);
+            while let Ok(chunk) = audio_rx.try_recv() {
+                route.push(chunk);
+            }
+            let saving = recording.save_transcript(String::new());
+            thread.join().unwrap();
+            assert!(tauri::async_runtime::block_on(saving.saved()));
+            let wav = std::fs::read(dir.join("2026-12-13_10-00-00.wav"))
+                .expect("the WAV of a dictation with a second of audio must exist");
+            let data = u32::from_le_bytes(wav[40..44].try_into().unwrap()) as usize;
+            let samples: Vec<i16> = wav[44..]
+                .chunks_exact(2)
+                .map(|pair| i16::from_le_bytes([pair[0], pair[1]]))
+                .collect();
+            assert_eq!(
+                samples,
+                route_without.concat(),
+                "the WAV must hold every sample the capture delivered, in order (route ended early: {route_ends_early})"
+            );
+            assert_eq!(data, samples.len() * 2);
+            if route_ends_early {
+                assert!(route.len() < route_without.len());
+                assert_eq!(route[..], route_without[..route.len()]);
+            } else {
+                assert_eq!(route, route_without);
+            }
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    /// A recording that has failed (its thread is gone) is sent nothing more, and the route goes on.
+    #[test]
+    fn a_failed_recording_is_sent_nothing_more_and_the_route_goes_on() {
+        let input = stereo_second();
+        let (route_without, _) = run_pipeline(false, &input);
+        let (audio_tx, mut audio_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (copy_tx, copy_rx) = std_mpsc::channel();
+        drop(copy_rx);
+        let mut pipeline = pipeline(audio_tx, Some(copy_tx));
+        for piece in input.chunks(882) {
+            pipeline.push(piece.iter().copied());
+        }
+        assert!(
+            pipeline.copy_tx.is_none(),
+            "the copy must stop once nobody takes it"
+        );
+        drop(pipeline);
+        let mut route = Vec::new();
+        while let Ok(chunk) = audio_rx.try_recv() {
+            route.push(chunk);
+        }
+        assert_eq!(route, route_without);
+    }
+
+    /// AC-12 measurement, run explicitly in release:
+    /// cargo test --release --manifest-path src-tauri/Cargo.toml measure_the_cost_of_the_copy -- --ignored --nocapture
+    /// Times `Pipeline::push` per 10 ms callback (48 kHz stereo f32, 960 values) without and with the
+    /// copy, alternating, while other threads drain both channels as the route and the writer do.
+    #[test]
+    #[ignore = "a measurement, run explicitly in release"]
+    fn measure_the_cost_of_the_copy() {
+        const CALLBACKS: usize = 20_000;
+        let input: Vec<f32> = (0..960).map(|i| ((i as f32) * 0.013).sin() * 0.6).collect();
+        let mut timings: [Vec<u128>; 2] = [Vec::new(), Vec::new()];
+        let (route_tx, mut route_rx) = tokio::sync::mpsc::unbounded_channel::<Vec<i16>>();
+        let (copy_tx, copy_rx) = std_mpsc::channel::<Vec<i16>>();
+        let route = std::thread::spawn(move || while route_rx.blocking_recv().is_some() {});
+        let writer = std::thread::spawn(move || for _ in copy_rx {});
+        let mut without = pipeline(route_tx.clone(), None);
+        let mut with = pipeline(route_tx, Some(copy_tx));
+        for round in 0..CALLBACKS * 2 {
+            let (pipeline, slot) = if round % 2 == 0 {
+                (&mut without, 0)
+            } else {
+                (&mut with, 1)
+            };
+            let start = std::time::Instant::now();
+            pipeline.push(input.iter().copied());
+            timings[slot].push(start.elapsed().as_nanos());
+            // Callbacks come every 10 ms; a short pause lets the receivers run between them.
+            if round % 64 == 0 {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+        drop((without, with));
+        route.join().unwrap();
+        writer.join().unwrap();
+        let stats = |times: &mut Vec<u128>| {
+            times.sort_unstable();
+            let mean = times.iter().sum::<u128>() as f64 / times.len() as f64;
+            let at = |q: f64| times[((times.len() - 1) as f64 * q) as usize];
+            (mean, at(0.5), at(0.99), at(0.999), *times.last().unwrap())
+        };
+        let [mut a, mut b] = timings;
+        let (mean_a, p50_a, p99_a, p999_a, max_a) = stats(&mut a);
+        let (mean_b, p50_b, p99_b, p999_b, max_b) = stats(&mut b);
+        println!("callbacks per variant: {CALLBACKS}, 960 values (10 ms of 48 kHz stereo) each");
+        println!("without copy: mean {mean_a:.0} ns, p50 {p50_a} ns, p99 {p99_a} ns, p99.9 {p999_a} ns, max {max_a} ns");
+        println!("with copy:    mean {mean_b:.0} ns, p50 {p50_b} ns, p99 {p99_b} ns, p99.9 {p999_b} ns, max {max_b} ns");
+        println!(
+            "added by the copy: mean {:.0} ns, p50 {} ns, p99 {} ns per callback (budget: 10 ms = 10000000 ns)",
+            mean_b - mean_a,
+            p50_b as i128 - p50_a as i128,
+            p99_b as i128 - p99_a as i128
+        );
     }
 }

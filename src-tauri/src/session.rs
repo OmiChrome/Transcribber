@@ -2,6 +2,7 @@
 //! clipboard. Optionally kept as audio and text (recordings.rs).
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc as std_mpsc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -149,6 +150,11 @@ fn start(app: AppHandle, target: Option<WindowId>, key: Hotkey) {
 
     let (audio_tx, audio_rx) = mpsc::unbounded_channel();
     let (event_tx, event_rx) = mpsc::unbounded_channel();
+    // The capture sends the route its chunks directly and, for a kept dictation, a copy of each to
+    // the recording. N is the setting now, at the start.
+    let newest = kept_recordings(&settings, dry_run);
+    let (copy_tx, copy_rx) = std_mpsc::channel();
+    let copy_tx = newest.map(|_| copy_tx);
     let level_app = app.clone();
     let mut last_level = Instant::now();
     let on_level = Box::new(move |level: f32| {
@@ -163,8 +169,9 @@ fn start(app: AppHandle, target: Option<WindowId>, key: Hotkey) {
         let _ = mic_errors.send(Event::Error(i18n::text("mic.stopped")));
     });
     let microphone = settings.microphone_for(key);
-    let capture = match audio::start(microphone, audio_tx, on_level, on_error) {
+    let capture = match audio::start(microphone, audio_tx, copy_tx, on_level, on_error) {
         Ok(capture) => capture,
+        // The microphone did not start: the copy's receiver is dropped unread and no file is made.
         Err(message) => {
             tauri::async_runtime::spawn(finish(
                 app.clone(),
@@ -196,15 +203,9 @@ fn start(app: AppHandle, target: Option<WindowId>, key: Hotkey) {
     }
     tray::refresh(&app);
 
-    // Only once the microphone runs, so a failed start leaves no file; the chunks wait in the
-    // channel meanwhile. The route gets the same audio either way, and the folder and the files are
-    // made on the recording's own thread.
-    let (audio_rx, recording) = if settings.keep_recordings {
-        let (audio_rx, recording) = recordings::keep(&app, audio_rx, started_at);
-        (audio_rx, Some(recording))
-    } else {
-        (audio_rx, None)
-    };
+    // Only once the microphone runs, so a failed start leaves no file; the copies wait in their
+    // channel meanwhile. The folder and the files are made on the recording's own thread.
+    let recording = newest.map(|newest| recordings::keep(&app, copy_rx, started_at, newest));
 
     match provider {
         Provider::Claude => {
@@ -231,6 +232,13 @@ fn start(app: AppHandle, target: Option<WindowId>, key: Hotkey) {
         output,
         recording,
     ));
+}
+
+/// How many dictations the recordings folder keeps when this one is kept: `None` with the setting
+/// Off, and always in a dry run, which writes and deletes nothing.
+fn kept_recordings(settings: &Settings, dry_run: bool) -> Option<usize> {
+    let newest = usize::try_from(settings.keep_recordings).ok()?;
+    (newest > 0 && !dry_run).then_some(newest)
 }
 
 /// Stops the microphone if it is still running (route failed or ended early).
@@ -1039,6 +1047,28 @@ mod tests {
         assert_eq!(out.error.as_deref(), Some("Window no longer active."));
         assert_eq!(out.committed, "Hallo Welt. Zweiter Satz.");
         assert_eq!(out.untyped(), "Hallo Welt. Zweiter Satz.");
+    }
+
+    #[test]
+    fn only_a_dictation_outside_a_dry_run_with_a_number_is_kept() {
+        for (keep, expected) in [
+            (0, None),
+            (1, Some(1)),
+            (5, Some(5)),
+            (10, Some(10)),
+            (20, Some(20)),
+        ] {
+            let settings = Settings {
+                keep_recordings: keep,
+                ..Settings::default()
+            };
+            assert_eq!(kept_recordings(&settings, false), expected, "{keep}");
+            assert_eq!(
+                kept_recordings(&settings, true),
+                None,
+                "{keep} in a dry run"
+            );
+        }
     }
 
     #[test]
