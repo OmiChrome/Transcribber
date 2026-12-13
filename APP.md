@@ -380,10 +380,14 @@ erscheinen nie in Logs, Meldungen oder Dateien der App. *(Vorschlag)* Für Claud
 steht der Ablauf in `expiresAt`; für Codex ist kein Ablauffeld belegt, [OFFEN: Wie
 erkennt die App ein abgelaufenes Codex-Token, etwa an der Antwort 401?].
 
-Beide Routen erwarten die Kennungen der offiziellen Programme (`User-Agent` und
-`x-app` von Claude Code, `originator` von Codex). Die App gibt sich damit
-gegenüber beiden Diensten als deren eigenes Programm aus; ob das erlaubt ist und ob
-es das Abo gefährdet, gehört zur offenen Frage der Nutzungsbedingungen.
+Bis Version 0.5.0 schickte die App die Kennungen der offiziellen Programme
+(`User-Agent` und `x-app` von Claude Code, `originator` von Codex) und gab sich
+damit gegenüber beiden Diensten als deren eigenes Programm aus. Eine Live-Probe am
+13.12.2026 zeigte, dass beide Routen auch mit eigener Kennung antworten
+(`docs/research/2026-12-13-client-identity-headers.md`). Seit 0.5.1 sendet die App
+`User-Agent: transcribber/<Version>`, kein `x-app` und auf der Codex-Route
+`originator: transcribber`. Ob die Nutzung erlaubt ist und ob sie das Abo gefährdet,
+gehört weiter zur offenen Frage der Nutzungsbedingungen.
 
 ### Grundlage und Einordnung
 
