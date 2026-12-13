@@ -107,7 +107,8 @@ Terminal; fertige Sätze erscheinen schon während des Sprechens.
 - **Zielgruppe:** Der Projektverantwortliche selbst. Im Wortlaut: „wir möchten hier
   so schnellstmöglich wie es geht ein kleines internes Produkt bauen, beziehungsweise
   nicht Produkt, eine Software, die mir quasi unter die Arme greift.“
-- **Plattform und Vertrieb:** Windows, keine Veröffentlichung. Ein Installer ist
+- **Plattform und Vertrieb:** Windows. Seit dem 13.12.2026 öffentlich auf GitHub als
+  inoffizielles Forschungsprojekt unter Apache-2.0, ohne Store. Ein Installer ist
   nicht konfiguriert (`"bundle": { "active": false }` in
   `src-tauri/tauri.conf.json`); genutzt wird die Programmdatei aus dem
   Release-Build. Unterstützt wird nur Windows 11, weil die abgerundeten Fensterecken
@@ -567,10 +568,10 @@ nie in versionierte Dateien, Prompts, Logs oder Berichte.
 
 ### Kennzeichnung
 
-Transcribber wird nicht veröffentlicht. Generierte Inhalte wie das App-Symbol dürfen
-ungekennzeichnet bleiben, solange die App intern bleibt; vor einer Weitergabe wird
-jeder generierte Inhalt nach der dann geltenden Rechtslage geprüft. Grundlage ist
-`docs/provenance.md`.
+Transcribber ist seit dem 13.12.2026 öffentlich, als inoffizielles Forschungsprojekt
+unter Apache-2.0 und ohne Store. Generierte Inhalte wie das App-Symbol stehen mit
+ihrer Herkunft in `docs/provenance.md`. Ob die geltende Rechtslage für veröffentlichte
+generierte Inhalte mehr verlangt, ist noch zu prüfen.
 
 ## Arbeitsweise der Agenten
 
@@ -830,7 +831,8 @@ Projektverantwortliche die betroffenen Punkte.
   stehen mit Herkunft in `docs/provenance.md`.
 - **Telemetrie:** Die App sendet keine Telemetrie *(Vorschlag)*, wie im Abschnitt
   „Telemetrie und Absturzberichte“ beschrieben.
-- **Store:** Entfällt, keine Veröffentlichung.
+- **Store:** Entfällt. Transcribber ist seit dem 13.12.2026 als inoffizielles
+  Forschungsprojekt unter Apache-2.0 öffentlich, ohne Store.
 
 ## Offene Punkte
 
