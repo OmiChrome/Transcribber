@@ -10,6 +10,7 @@ mod i18n;
 mod inject;
 mod overlay;
 mod providers;
+mod recordings;
 mod session;
 mod settings;
 mod tray;
@@ -226,6 +227,17 @@ async fn list_microphones() -> Vec<String> {
     tauri::async_runtime::spawn_blocking(audio::input_devices)
         .await
         .unwrap_or_default()
+}
+
+/// Opens the folder of the kept dictations in Explorer, creating it if it is missing.
+#[tauri::command]
+async fn open_recordings_folder(app: AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || recordings::open_folder(&app))
+        .await
+        .unwrap_or_else(|err| {
+            eprintln!("recordings folder task failed: {err}");
+            Err(text("recordings.openFailed"))
+        })
 }
 
 #[derive(Serialize)]
@@ -480,7 +492,8 @@ fn main() {
             auth_status,
             get_strings,
             take_notice,
-            hotkey_status
+            hotkey_status,
+            open_recordings_folder
         ])
         .build(tauri::generate_context!())
         .expect("Transcribber failed to start")

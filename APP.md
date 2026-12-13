@@ -160,8 +160,11 @@ keinem, wird es nicht umgesetzt oder zurückgestellt.
   Code und Codex und speichert keine eigenen Schlüssel. *(Vorschlag)*
 - **Keine lokale Spracherkennung:** Der Projektverantwortliche will die beiden
   Routen aus dem Internet nutzen.
-- **Keine Ablage von Diktaten:** Die App speichert weder Audio noch Transkripte.
-  *(Vorschlag)*
+- **Keine Ablage von Diktaten außer auf Wunsch:** Standardmäßig speichert die App
+  weder Audio noch Transkripte. Nur mit der Einstellung „Aufnahmen behalten“ legt sie
+  die letzten 20 Diktate lokal ab (Audio als WAV, erkannter Text als TXT) und löscht
+  ältere automatisch; davon wird nichts gesendet (siehe „Aufnahmen behalten“ unter
+  „Feste Projektentscheidungen“). *(Vorschlag)*
 - **Kein anderes Betriebssystem:** Nur Windows. *(Vorschlag)*
 
 ## Feste Projektentscheidungen
@@ -231,6 +234,27 @@ Ausweichlösung, die ihren Zweck aushebelt.
   dem Diktat den ganzen erkannten Text einmal in die Zwischenablage, zusätzlich zum
   Tippen; eingefügt wird darüber nie. Windows kann den Text dann im Verlauf der
   Zwischenablage behalten.
+- **Aufnahmen behalten:** Entscheidung eines Mitentwicklers am 13.12.2026; die
+  Bestätigung des Projektverantwortlichen steht mit dem Pull Request noch aus. Im
+  Wortlaut: „Bitte stell das ein, dass bitte die letzten 20 Aufnahmen immer
+  gespeichert werden. Aufnahmen, die älter sind als die letzten 20, bitte löschen,
+  damit nicht so viel auf meinem PC an Müll rumliegt.“ Daraus: die Einstellung
+  „Aufnahmen behalten“ (Hinweis: „Die letzten 20 Diktate als Audio und Text“),
+  standardmäßig aus. Ist sie an, schreibt die App das Audio jedes Diktats schon
+  während der Aufnahme als WAV (16 kHz Mono PCM16, dieselben Samples wie die Routen)
+  und schließt die Datei ab, sobald die Aufnahme endet. Den ganzen erkannten Text,
+  also den Text, den „In die Zwischenablage kopieren“ kopieren würde, legt sie als
+  UTF-8-TXT ab, sobald die Erkennung abgeschlossen ist. Ein Diktat ohne erkannten
+  Text bekommt keine TXT-Datei; ist es zudem kürzer als eine halbe Sekunde, löscht
+  die App auch seine WAV-Datei, damit es keinen der 20 Plätze belegt. Beide Dateien
+  tragen als Namen die lokale Startzeit (Druck auf den Hotkey) `JJJJ-MM-TT_HH-MM-SS`
+  (bei gleichem Namen mit `-2`, `-3` und so weiter) und liegen in
+  `%LOCALAPPDATA%\local.transcribber.app\recordings`. Es bleiben nur die neuesten 20
+  Diktate, das laufende eingeschlossen; ältere löscht die App automatisch. Schaltet
+  man die Einstellung aus, bleiben die vorhandenen Dateien liegen, bis man sie selbst
+  löscht; die Schaltfläche „Ordner öffnen“ öffnet den Ordner. Lässt sich eine
+  Aufnahme nicht speichern, zeigt das Overlay am Ende des Diktats „Aufnahme nicht
+  gespeichert“. Nichts davon wird gesendet. *(Vorschlag)*
 - **Datenhaltung:** Einstellungen als JSON unter
   `%APPDATA%\local.transcribber.app\settings.json`; der Ordnername folgt dem
   `identifier` aus `src-tauri/tauri.conf.json`. *(Vorschlag)*
@@ -268,6 +292,7 @@ die Vorgabe, nicht eine Beschreibung des Bestands. *(Vorschlag)*
 | Tippen | Wartet auf losgelassene Zusatztasten, tippt per `SendInput`, löscht per Rücktaste, optional Enter |
 | Overlay | Zeigt Zustand und Live-Text, ohne Fokus |
 | Einstellungen | Laden, Prüfen und Speichern der JSON-Datei, Einstellungsfenster |
+| Aufnahmeablage | Nur bei „Aufnahmen behalten“: schreibt je Diktat das Audio (WAV) während der Aufnahme und den erkannten Text (TXT) nach der Erkennung, löscht Diktate über die neuesten 20 hinaus |
 | Anmeldung | Liest die Tokens der CLI-Anmeldungen nur lesend |
 
 Ablauf eines Diktats:
@@ -282,7 +307,10 @@ Ablauf eines Diktats:
    Sprechen tippen“ den vorläufigen Text Wort für Wort samt Korrekturen per Rücktaste.
 4. Hotkey erneut gedrückt: Die Aufnahme endet, die Route finalisiert, der Rest wird
    getippt; weicht der finale Text vom schon Getippten ab, wird er per Rücktaste
-   angeglichen. Danach optional Enter.
+   angeglichen. Danach optional Enter. Bei eingeschaltetem „Aufnahmen behalten“
+   schließt die Aufnahmeablage mit dem Ende der Aufnahme die WAV-Datei ab, die sie
+   während der Aufnahme geschrieben hat, und legt den ganzen erkannten Text ab,
+   sobald die Route fertig ist, noch bevor der Rest getippt wird.
 
 Getippt wird in das Fenster, das im Moment des Tippens den Fokus hat; das ist eine
 Eigenschaft von `SendInput`. Ob die App das Zielfenster festhält, ist offen (siehe
@@ -779,9 +807,11 @@ Projektverantwortliche die betroffenen Punkte.
   entscheiden].
 - **Daten:** Die Stimme des Projektverantwortlichen und alles, was im Raum gesagt
   wird, geht an Anthropic oder OpenAI. Bei der Codex-Route speichert der Server das
-  Audio laut Antwort 30 Tage. Die App selbst soll weder Audio noch Text speichern
-  *(Vorschlag)*. Ob weitere Pflichten entstehen, etwa wenn andere Personen im Raum
-  mitgesprochen werden, ist ungeprüft.
+  Audio laut Antwort 30 Tage. Die App selbst speichert standardmäßig weder
+  Audio noch Text; nur mit „Aufnahmen behalten“ bleiben die letzten 20 Diktate lokal
+  auf dem PC liegen (Entscheidung eines Mitentwicklers, 13.12.2026), und nichts davon wird
+  gesendet *(Vorschlag)*. Ob weitere Pflichten entstehen, etwa wenn andere Personen
+  im Raum mitgesprochen werden, ist ungeprüft.
 - **Lizenzen:** Die Lizenzen der Crates werden vor einer Weitergabe geprüft. Schriften
   werden nicht mitgeliefert (Systemschrift Segoe UI Variable). Generierte Symbole
   stehen mit Herkunft in `docs/provenance.md`.

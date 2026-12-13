@@ -1,5 +1,5 @@
 //! One dictation: hotkey → capture → route → typing → optional Enter → optional copy to the
-//! clipboard.
+//! clipboard. Optionally kept as audio and text (recordings.rs).
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
@@ -15,6 +15,7 @@ use crate::i18n;
 use crate::inject::{self, Keyboard, SendInputKeyboard, Stop, WindowId};
 use crate::overlay::{self, View};
 use crate::providers::{claude, codex, Event};
+use crate::recordings::{self, Recording};
 use crate::settings::{Hotkey, LiveMode, Provider, Settings};
 use crate::tray;
 use crate::{lock, AppState};
@@ -37,6 +38,7 @@ const KEYS_HELD: &str = "typing.keysHeld";
 const WAITING_FOR_TARGET: &str = "overlay.switchBack";
 const PICK_TARGET: &str = "overlay.pickTarget";
 const NOT_COPIED: &str = "overlay.notCopied";
+const RECORDING_NOT_SAVED: &str = "overlay.recordingNotSaved";
 /// How long the overlay stays after a dictation that ended with a notice instead of an error, so
 /// the notice can be read.
 const NOTICE_LINGER: Duration = Duration::from_millis(4_000);
@@ -123,6 +125,8 @@ pub fn toggle(app: &AppHandle, key: Hotkey) {
 }
 
 fn start(app: AppHandle, target: Option<WindowId>, key: Hotkey) {
+    // A kept recording is named after the key press, not after the microphone has opened.
+    let started_at = recordings::local_stem();
     let session = SESSION.fetch_add(1, Ordering::SeqCst) + 1;
     GIVE_UP_WAITING.store(false, Ordering::SeqCst);
     let state = app.state::<AppState>();
@@ -192,6 +196,16 @@ fn start(app: AppHandle, target: Option<WindowId>, key: Hotkey) {
     }
     tray::refresh(&app);
 
+    // Only once the microphone runs, so a failed start leaves no file; the chunks wait in the
+    // channel meanwhile. The route gets the same audio either way, and the folder and the files are
+    // made on the recording's own thread.
+    let (audio_rx, recording) = if settings.keep_recordings {
+        let (audio_rx, recording) = recordings::keep(&app, audio_rx, started_at);
+        (audio_rx, Some(recording))
+    } else {
+        (audio_rx, None)
+    };
+
     match provider {
         Provider::Claude => {
             // With live typing on, one stream per sentence; off, one stream typed at the stop.
@@ -209,7 +223,14 @@ fn start(app: AppHandle, target: Option<WindowId>, key: Hotkey) {
     let output = Output::new(target, dry_run, settings.live_typing)
         .on_route(provider)
         .in_mode(settings.live_mode);
-    tauri::async_runtime::spawn(consume(app.clone(), session, event_rx, settings, output));
+    tauri::async_runtime::spawn(consume(
+        app.clone(),
+        session,
+        event_rx,
+        settings,
+        output,
+        recording,
+    ));
 }
 
 /// Stops the microphone if it is still running (route failed or ended early).
@@ -579,6 +600,7 @@ async fn consume(
     mut events: UnboundedReceiver<Event>,
     settings: Settings,
     mut out: Output,
+    recording: Option<Recording>,
 ) {
     let provider = settings.provider;
     while let Some(update) = next_step(&mut out, &mut events).await {
@@ -597,12 +619,20 @@ async fn consume(
 
     stop_capture(&app);
     out.close();
+    // The whole text, as the clipboard gets it, also after a route error. Handed to the
+    // recording's thread before the end waits for the window; whether it was saved is asked last.
+    let saving = recording.map(|recording| recording.save_transcript(out.committed.clone()));
     let mut steps = Live {
         out: &mut out,
         deadline: Instant::now() + TARGET_GRACE,
         show_waiting: |out: &Output| show_waiting(&app, provider, out),
     };
     let notice = end(&mut steps, &settings, clipboard::WindowsClipboard).await;
+    let recording_saved = match saving {
+        Some(saving) => saving.saved().await,
+        None => true,
+    };
+    let notice = end_notice(notice, recording_saved);
     let error = out
         .error
         .take()
@@ -663,6 +693,12 @@ async fn end(
             Some(NOT_COPIED)
         }
     }
+}
+
+/// The notice at the end of a dictation (a message key): a failed copy, otherwise a recording that
+/// was not saved. The pill shows one notice; the copy concerns the text the user is about to paste.
+fn end_notice(copy: Option<&'static str>, recording_saved: bool) -> Option<&'static str> {
+    copy.or((!recording_saved).then_some(RECORDING_NOT_SAVED))
 }
 
 /// The real end of a dictation: types into the target window and tells the user (in the overlay,
@@ -1003,6 +1039,14 @@ mod tests {
         assert_eq!(out.error.as_deref(), Some("Window no longer active."));
         assert_eq!(out.committed, "Hallo Welt. Zweiter Satz.");
         assert_eq!(out.untyped(), "Hallo Welt. Zweiter Satz.");
+    }
+
+    #[test]
+    fn a_recording_that_was_not_saved_gives_a_notice_and_a_failed_copy_comes_first() {
+        assert_eq!(end_notice(None, true), None);
+        assert_eq!(end_notice(None, false), Some(RECORDING_NOT_SAVED));
+        assert_eq!(end_notice(Some(NOT_COPIED), false), Some(NOT_COPIED));
+        assert_eq!(end_notice(Some(NOT_COPIED), true), Some(NOT_COPIED));
     }
 
     #[test]

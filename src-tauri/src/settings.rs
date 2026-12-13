@@ -81,6 +81,9 @@ pub struct Settings {
     /// Put the whole text of a dictation into the clipboard once, after typing and Enter. Typing
     /// itself never uses the clipboard.
     pub copy_to_clipboard: bool,
+    /// Keep the audio and the recognised text of the newest dictations in the recordings folder
+    /// (see `recordings`). Off, the app stores nothing of a dictation.
+    pub keep_recordings: bool,
     /// Start with Windows (Run entry in the registry).
     pub autostart: bool,
     /// Show the pill at the bottom of the screen during a dictation. Off, it still comes up for a
@@ -104,6 +107,7 @@ impl Default for Settings {
             live_mode: LiveMode::Words,
             press_enter: false,
             copy_to_clipboard: false,
+            keep_recordings: false,
             autostart: true,
             show_pill: true,
             show_tray_icon: true,
@@ -309,6 +313,7 @@ mod tests {
             live_mode: LiveMode::Words,
             press_enter: true,
             copy_to_clipboard: true,
+            keep_recordings: false,
             autostart: false,
             show_pill: true,
             show_tray_icon: true,
@@ -363,6 +368,7 @@ mod tests {
                 live_mode: LiveMode::Words,
                 press_enter: true,
                 copy_to_clipboard: false,
+                keep_recordings: false,
                 autostart: false,
                 show_pill: true,
                 show_tray_icon: true,
@@ -428,6 +434,7 @@ mod tests {
                 live_mode: LiveMode::Words,
                 press_enter: true,
                 copy_to_clipboard: false,
+                keep_recordings: false,
                 autostart: false,
                 show_pill: true,
                 show_tray_icon: true,
@@ -493,6 +500,7 @@ mod tests {
                 live_mode: LiveMode::Words,
                 press_enter: true,
                 copy_to_clipboard: true,
+                keep_recordings: false,
                 autostart: false,
                 show_pill: true,
                 show_tray_icon: true,
@@ -675,6 +683,7 @@ mod tests {
                 live_mode: LiveMode::Words,
                 press_enter: true,
                 copy_to_clipboard: true,
+                keep_recordings: false,
                 autostart: false,
                 show_pill: true,
                 show_tray_icon: true,
@@ -746,6 +755,64 @@ mod tests {
         let json = fs::read_to_string(file_path(&dir)).unwrap();
         assert!(json.contains("\"showPill\": false"), "{json}");
         assert!(json.contains("\"showTrayIcon\": false"), "{json}");
+        assert_eq!(load(&dir), settings);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    // 2026-12-13: keeping the newest dictations as audio and text.
+
+    /// A file written before the option existed keeps every value and keeps no dictation.
+    #[test]
+    fn file_without_keep_recordings_keeps_its_values_and_has_it_off() {
+        let dir = temp_dir("nokeep");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            file_path(&dir),
+            r#"{"provider":"codex","microphone":"Mikrofon (USB)","hotkey":"Pause","secondHotkey":"F9","language":"en","appLanguage":"de","liveTyping":false,"liveMode":"sentences","pressEnter":true,"copyToClipboard":true,"autostart":false,"showPill":false,"showTrayIcon":false}"#,
+        )
+        .unwrap();
+        let loaded = load(&dir);
+        assert!(
+            !loaded.keep_recordings,
+            "a file without the option must not start keeping dictations"
+        );
+        assert_eq!(
+            loaded,
+            Settings {
+                provider: Provider::Codex,
+                microphone: Some("Mikrofon (USB)".to_owned()),
+                hotkey: "Pause".to_owned(),
+                second_hotkey: "F9".to_owned(),
+                second_microphone: None,
+                language: "en".to_owned(),
+                app_language: Language::De,
+                live_typing: false,
+                live_mode: LiveMode::Sentences,
+                press_enter: true,
+                copy_to_clipboard: true,
+                keep_recordings: false,
+                autostart: false,
+                show_pill: false,
+                show_tray_icon: false,
+            }
+        );
+        assert!(
+            !Settings::default().keep_recordings,
+            "the default must be off"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn keep_recordings_is_stored_in_camel_case_and_survives_save_and_load() {
+        let dir = temp_dir("keep");
+        let settings = Settings {
+            keep_recordings: true,
+            ..Settings::default()
+        };
+        save(&dir, &settings).unwrap();
+        let json = fs::read_to_string(file_path(&dir)).unwrap();
+        assert!(json.contains(r#""keepRecordings": true"#), "{json}");
         assert_eq!(load(&dir), settings);
         let _ = fs::remove_dir_all(&dir);
     }

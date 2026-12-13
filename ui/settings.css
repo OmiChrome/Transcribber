@@ -177,7 +177,8 @@ body.entering main > .section {
   border-radius: var(--radius-row);
   transition: background-color var(--hover) var(--ease-out);
 }
-label.row:hover, .row:has(select:hover:not(:disabled)) { background: var(--row-hover); }
+label.row:hover, .row:has(select:hover:not(:disabled)),
+.row:has(> .switch):has(> label.row-label:hover, > .switch:hover) { background: var(--row-hover); }
 .row-label { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: var(--space-half); }
 span.row-label { cursor: inherit; }
 .row-label > span, .row-label small { overflow-wrap: break-word; }

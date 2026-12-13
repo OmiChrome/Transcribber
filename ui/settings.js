@@ -258,6 +258,7 @@ function render() {
   renderLiveMode();
   byId("pressEnter").checked = settings.pressEnter;
   byId("copyToClipboard").checked = settings.copyToClipboard;
+  byId("keepRecordings").checked = settings.keepRecordings;
   byId("showPill").checked = settings.showPill;
   byId("showTrayIcon").checked = settings.showTrayIcon;
   byId("autostart").checked = settings.autostart;
@@ -650,6 +651,11 @@ byId("liveTyping").addEventListener("change", (event) => update({ liveTyping: ev
 byId("liveMode").addEventListener("change", (event) => update({ liveMode: event.target.value }));
 byId("pressEnter").addEventListener("change", (event) => update({ pressEnter: event.target.checked }));
 byId("copyToClipboard").addEventListener("change", (event) => update({ copyToClipboard: event.target.checked }));
+byId("keepRecordings").addEventListener("change", (event) => update({ keepRecordings: event.target.checked }));
+// The folder of the kept dictations opens in Explorer, also while keeping is off (older ones).
+byId("recordings-open").addEventListener("click", () => {
+  invoke("open_recordings_folder").catch((error) => setStatus(errorMessage(error, "recordings.openFailed"), "error"));
+});
 byId("showPill").addEventListener("change", (event) => update({ showPill: event.target.checked }));
 byId("showTrayIcon").addEventListener("change", (event) => update({ showTrayIcon: event.target.checked }));
 byId("autostart").addEventListener("change", (event) => update({ autostart: event.target.checked }));
