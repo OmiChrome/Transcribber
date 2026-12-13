@@ -40,8 +40,8 @@ in APP.md.
 
 - Language (APP.md, „Sprache“): conversation with the owner in German; code, identifiers
   and agent artefacts in English; product text as APP.md says.
-- Version control (APP.md, „Feste Projektentscheidungen“): this folder is not a Git
-  repository yet; creating one is the owner's open decision.
+- Version control (APP.md, „Feste Projektentscheidungen“): Git, main branch `main`,
+  public on GitHub as `maystudios/Transcribber` since 2026-12-13; `main` always builds.
 - Credentials (APP.md, „Zugangsdaten“): never print, copy, commit or modify keys or
   tokens, including the CLI logins in `~/.claude/.credentials.json` and
   `~/.codex/auth.json`; service keys live only in the local `.env`.
