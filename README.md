@@ -62,6 +62,7 @@ You need 64-bit Windows 11, a microphone and an internet connection.
    - [Claude Code](https://claude.com/claude-code): open a terminal, run `claude`, type `/login` and sign in with your Claude.ai account.
    - [Codex CLI](https://github.com/openai/codex): run `codex login` and sign in with your ChatGPT account.
 2. Download `Transcribber_<version>_x64-setup.exe` from the [latest release](https://github.com/maystudios/Transcribber/releases/latest) and run it. The installer isn't code-signed, so SmartScreen may stop it: click "More info", then "Run anyway".
+   With [Scoop](https://scoop.sh) instead: run `scoop bucket add maystudios https://github.com/maystudios/scoop-bucket` and `scoop install maystudios/transcribber`, then start Transcribber from the Start menu.
 3. Transcribber starts in the tray next to the clock and opens its settings. Pick the route at the bottom of the window and, for the Claude route, the dictation language (German by default).
 4. Click into any text field, press Ctrl+Shift+Space, talk, and press it again.
 
