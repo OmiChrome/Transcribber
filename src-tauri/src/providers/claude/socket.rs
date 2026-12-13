@@ -284,7 +284,10 @@ mod tests {
             headers[header::USER_AGENT],
             concat!("transcribber/", env!("CARGO_PKG_VERSION"))
         );
-        assert!(headers.get("x-app").is_none(), "no Claude Code client header");
+        assert!(
+            headers.get("x-app").is_none(),
+            "no Claude Code client header"
+        );
     }
 
     #[test]
