@@ -1,234 +1,179 @@
-# Transcribber
+<h1 align="center">Transcribber</h1>
 
-Transcribber is a small Windows tray app for dictation. Press a shortcut, talk, and press it again. What you said is typed into the window you started in: a terminal, a browser, an editor or a chat box. It types like a keyboard does, so that window keeps the focus and nothing is pasted. The clipboard stays untouched unless you turn on "Copy to clipboard".
-
-<p align="center">
-  <img src="docs/screenshots/dictation-bar.png" width="640" alt="The dictation pill at the bottom of the screen while Claude listens: level bars, recognised words in bold, words still being recognised in grey">
-</p>
-
-Transcribber has no speech recognition of its own. It sends your voice to one of two services you are probably signed in to already:
-
-| Route | How the text arrives | Sign-in it borrows |
-| --- | --- | --- |
-| Claude Code ("Live") | Words appear in the pill while you speak and are typed word by word. About a second after each sentence ends, Claude reworks that sentence and Transcribber corrects it with Backspace while you keep talking. Or choose "Sentence by sentence": each sentence is typed once, in one piece, when Claude has finished it. | Claude Code, signed in with a Claude.ai account |
-| Codex ("After each pause") | Your speech is cut at pauses (about 0.7 seconds of silence, at the latest every 25 seconds). Each section is typed once Codex has recognised it and is never changed afterwards. | Codex CLI, signed in with ChatGPT |
-
-The app speaks English or German. It starts in German if Windows is in German, otherwise in English, and you can switch it under "App language"; the change applies at once. For the Claude route you choose the dictation language: German (the default), English, French, Spanish, Italian, Dutch, Polish, Portuguese or Turkish. The Codex route detects the language by itself.
-
-## Install
-
-You need Windows 11 (64-bit), a microphone, and Claude Code or the Codex CLI installed and signed in (see [Sign-in](#sign-in)).
-
-1. Download `Transcribber_<version>_x64-setup.exe` from the [latest release](../../releases/latest). While the repository is private, you need to be given access first.
-2. Run it. It installs into `%LOCALAPPDATA%\Transcribber` for your Windows user only, adds a Start menu and a desktop shortcut, and does not ask for admin rights. The installer is not code-signed yet, so SmartScreen may stop it: click "More info", then "Run anyway".
-3. Transcribber starts in the tray, the icons next to the clock. If you don't see it there, click the small "^" arrow. The settings window opens by itself at every start until you have changed a setting once, and whenever a shortcut could not be registered.
-
-In the settings window you pick the route (at the bottom; Claude Code is the default), the microphone (the Windows default unless you choose one) and the shortcut. The default shortcut is Ctrl+Shift+Space (on a German keyboard: Strg+Umschalt+Leertaste).
+> [!CAUTION]
+> **Unofficial research project. Using it can get your Claude or ChatGPT account suspended.**
+>
+> Transcribber is not made, endorsed or supported by Anthropic or OpenAI. It reads the login token of your Claude Code or Codex CLI, sends it with each request to private, undocumented endpoints that those tools use for their own voice input, and identifies itself with the official clients' headers, so to the services the requests look like they come from Claude Code or the Codex CLI.
+>
+> The Claude Code documentation ([Legal and compliance, "Authentication and credential use"](https://code.claude.com/docs/en/legal-and-compliance)) says: "Anthropic does not permit third-party developers to offer Claude.ai login into their own applications, or to route requests through Free, Pro, Max, or Ultra plan credentials on behalf of their users." It also says that "developers may not collect, store, or intermediate Claude.ai credentials or session tokens" and that "Anthropic reserves the right to take measures to enforce these restrictions and may do so without prior notice." Whether OpenAI's terms allow the Codex route has not been checked. Possible results include a suspended or banned account, and either route can stop working at any time.
+>
+> This repository is an experiment, published as is for research and education: it documents how these voice endpoints behave. There is no support, and the software comes without any warranty (see [License](#license)). If you install it, you do so at your own risk and you are responsible for what happens to your accounts. If that is a problem for you, don't install it.
 
 <p align="center">
-  <img src="docs/screenshots/settings.png" width="420" alt="The settings window in the Claude Code colour, in English: dictation shortcut, sign-in status, microphone and dictation language, a second key with its own microphone, the three typing switches, app language, start with Windows, and the route switcher (Claude Code or Codex) at the bottom">
+  <b>Voice typing for the window you are working in, on Windows.</b><br>
+  Press a shortcut, talk, press it again. Your words are typed where your cursor is: Claude Code, Codex, a terminal, a browser, an editor.<br>
+  The speech recognition comes from the Claude Code or Codex CLI login you already have.
 </p>
 
-To update, run the installer of the newer release. Your settings and autostart stay as they are.
+<p align="center">
+  <a href="https://github.com/maystudios/Transcribber/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/maystudios/Transcribber?style=flat-square&label=release"></a>
+  <a href="https://github.com/maystudios/Transcribber/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/maystudios/Transcribber/total?style=flat-square"></a>
+  <img alt="Windows 11" src="https://img.shields.io/badge/Windows%2011-0078D4?style=flat-square">
+  <img alt="Rust and Tauri 2" src="https://img.shields.io/badge/Rust%20%2B%20Tauri%202-b7410e?style=flat-square">
+  <a href="#license"><img alt="License: MIT or Apache-2.0" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-555?style=flat-square"></a>
+  <a href="https://github.com/maystudios/Transcribber/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/maystudios/Transcribber?style=flat-square"></a>
+</p>
 
-### Let an AI agent install it
+<p align="center">
+  <a href="https://github.com/maystudios/Transcribber/releases/latest"><b>Download</b></a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="docs/usage.md">Manual</a> ·
+  <a href="#faq">FAQ</a>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/hero.png" width="880" alt="Transcribber's settings window twice, side by side: on the left with the Claude Code route in orange, on the right with the Codex route in green. Below them the dictation pill at the bottom of the screen, showing live text while you speak.">
+</p>
+
+## Why
+
+If you would rather talk to Claude Code than type to it, you hit a limit quickly: Claude Code and the Codex CLI both have voice input, but it only works inside them. Transcribber takes that same speech recognition and sends the text to whatever window you are working in, including the terminal those CLIs run in.
+
+It types the way a keyboard does. The window keeps its focus, nothing is pasted, and your clipboard stays untouched unless you turn on "Copy to clipboard".
+
+## What it does
+
+- On the Claude route, words appear while you are still talking. They are typed word by word (in tests with synthetic speech, a median of 0.7 seconds after they were spoken). About a second after you finish a sentence, Claude sends its final version and Transcribber fixes whatever changed with Backspace.
+- On the Codex route, your speech is cut at pauses and each piece is typed once Codex has recognised it. Nothing is rewritten afterwards.
+- One shortcut starts and stops a dictation (Ctrl+Shift+Space by default). A second key can listen on another microphone, for example a headset.
+- It can press Enter at the end, so a dictated prompt goes out without touching the keyboard.
+- It can also copy the whole dictation to the clipboard when you are done.
+- By default it keeps your 5 newest dictations as WAV and TXT files on your PC (choose Off, 1, 5, 10 or 20). When a route fails halfway through a long dictation, the audio is still there.
+- A small pill at the bottom of the screen shows your voice level and the live text. It never takes the focus.
+- The interface is in English or German. On the Claude route you choose the dictation language (German by default; also English, French, Spanish, Italian, Dutch, Polish, Portuguese or Turkish). Codex detects the language by itself.
+- It is small: Rust and Tauri 2, plain HTML, CSS and JavaScript, no Electron, an installer of about 2 MB. It installs for your Windows user without admin rights.
+
+## Quick start
+
+You need 64-bit Windows 11, a microphone and an internet connection.
+
+1. Sign in to at least one of the two CLIs.
+   - [Claude Code](https://claude.com/claude-code): open a terminal, run `claude`, type `/login` and sign in with your Claude.ai account.
+   - [Codex CLI](https://github.com/openai/codex): run `codex login` and sign in with your ChatGPT account.
+2. Download `Transcribber_<version>_x64-setup.exe` from the [latest release](https://github.com/maystudios/Transcribber/releases/latest) and run it. The installer isn't code-signed, so SmartScreen may stop it: click "More info", then "Run anyway".
+3. Transcribber starts in the tray next to the clock and opens its settings. Pick the route at the bottom of the window and, for the Claude route, the dictation language (German by default).
+4. Click into any text field, press Ctrl+Shift+Space, talk, and press it again.
+
+To update, run the installer of a newer release. Your settings stay. The [manual](docs/usage.md) explains the settings, the second key, the tray icon, the known limits and how to uninstall.
+
+<details>
+<summary>Let an AI agent install it for you</summary>
 
 Paste this into Claude Code, Codex or any other agent that can run commands on your PC:
 
 ```text
-Install the Windows app Transcribber from the private GitHub repository maystudios/Transcribber on this PC. Use PowerShell. Go step by step; if a step fails, stop and tell me what went wrong.
+Install the Windows app Transcribber from https://github.com/maystudios/Transcribber on this PC. Use PowerShell. Go step by step; if a step fails, stop and tell me what went wrong.
 
 1. Check that this PC runs 64-bit Windows 11.
-2. Check that the GitHub CLI is installed and can read the repository: gh repo view maystudios/Transcribber. If it cannot, tell me what is missing (install gh, run gh auth login, or ask the owner for access) and stop.
-3. Download the newest release into a new, empty folder:
+2. Download the setup exe and SHA256SUMS.txt of the latest release into a new, empty folder:
    $dir = Join-Path $env:TEMP ("transcribber-setup-" + (Get-Date -Format yyyyMMddHHmmss))
-   gh release download --repo maystudios/Transcribber --pattern "*-setup.exe" --pattern "SHA256SUMS.txt" --dir $dir
-4. Compare the SHA-256 of the setup exe (Get-FileHash) with its line in SHA256SUMS.txt. Stop if they differ.
-5. Install silently for the current user, wait until it is done and check the exit code (0 means success):
+   New-Item -ItemType Directory -Path $dir | Out-Null
+   $release = Invoke-RestMethod https://api.github.com/repos/maystudios/Transcribber/releases/latest
+   $release.assets | Where-Object { $_.name -like "*-setup.exe" -or $_.name -eq "SHA256SUMS.txt" } | ForEach-Object { Invoke-WebRequest $_.browser_download_url -OutFile (Join-Path $dir $_.name) }
+3. Compare the SHA-256 of the setup exe (Get-FileHash) with its line in SHA256SUMS.txt. Stop if they differ.
+4. Install silently for the current user, wait until it is done and check the exit code (0 means success):
    $p = Start-Process -FilePath "<path of the setup exe>" -ArgumentList "/S" -Wait -PassThru; $p.ExitCode
-6. Check only whether the sign-in files exist. Do not open, print, copy or change them, they contain tokens:
+5. Check only whether the sign-in files exist. Do not open, print, copy or change them, they contain tokens:
    Claude route: Join-Path $env:USERPROFILE ".claude\.credentials.json"  (or ".credentials.json" in $env:CLAUDE_CONFIG_DIR if that is set)
    Codex route:  Join-Path $env:USERPROFILE ".codex\auth.json"  (or "auth.json" in $env:CODEX_HOME if that is set)
    If neither exists, tell me to sign in to one of them: in a terminal run "claude" and then "/login", or run "codex login". Do not sign in for me.
-7. Start "$env:LOCALAPPDATA\Transcribber\transcribber.exe". It goes to the tray and opens its settings window.
-8. Do not test it by pressing keys, typing or clicking in other windows. Instead tell me: choose the route and microphone in the settings window, then press Ctrl+Shift+Space in any window, speak, and press Ctrl+Shift+Space again.
+6. Start "$env:LOCALAPPDATA\Transcribber\transcribber.exe". It goes to the tray and opens its settings window.
+7. Do not test it by pressing keys, typing or clicking in other windows. Instead tell me: choose the route and microphone in the settings window, then press Ctrl+Shift+Space in any window, speak, and press Ctrl+Shift+Space again.
 ```
 
-## Sign-in
+</details>
 
-Transcribber reads the sign-in token of the CLI you already use. It never changes these files, and it only sends the token to the service it belongs to.
+## How it works
 
-For the Claude route, install [Claude Code](https://claude.com/claude-code). Then open a terminal, run `claude`, type `/login` and sign in with your Claude.ai account. Transcribber reads `%USERPROFILE%\.claude\.credentials.json` (or the folder in `CLAUDE_CONFIG_DIR`).
+Transcribber has no speech recognition of its own. It records your microphone, converts the audio to 16 kHz mono and hands it to one of two routes:
 
-For the Codex route, install the [Codex CLI](https://github.com/openai/codex). Then open a terminal and run `codex login` with your ChatGPT account. Transcribber reads `%USERPROFILE%\.codex\auth.json` (or the folder in `CODEX_HOME`).
+| | Claude Code route | Codex route |
+| --- | --- | --- |
+| Endpoint | WebSocket `wss://api.anthropic.com/api/ws/speech_to_text/voice_stream` | `POST https://chatgpt.com/backend-api/transcribe` |
+| Login it reads | `%USERPROFILE%\.claude\.credentials.json` (or `CLAUDE_CONFIG_DIR`) | `%USERPROFILE%\.codex\auth.json` (or `CODEX_HOME`) |
+| What you see | Words while you speak, then each sentence corrected about a second after it ends | Each section once it is recognised, cut at about 0.7 seconds of silence and every 25 seconds at the latest |
+| Dictation language | You choose | Detected |
 
-Next to each route, the settings window shows whether a sign-in was found. Tokens expire after a while, and Transcribber does not renew them. If a dictation fails because the sign-in expired, open Claude Code or Codex once and it renews the token.
+With live typing on, the Claude route opens one stream per sentence. When you pause after a sentence, Transcribber waits up to a second for Claude to close it with a full stop, then asks for the final version of that sentence while you keep talking. Only the last sentence is ever corrected, and only text that this dictation typed itself. If you prefer no Backspace at all, switch "Type" to "Sentence by sentence" and each sentence is typed once, when it is finished.
 
-## Using it
+Text goes in through Windows `SendInput` with `KEYEVENTF_UNICODE`, after Ctrl, Alt, Shift and Win have been released. That is why it works in terminals and never touches the clipboard. Text only goes to the window you started in: if you switch away, typing pauses until you come back.
 
-Click into the window you want to write in, press the shortcut and talk. Press it again when you are done. The pill at the bottom of the screen shows the level of your voice, the recognised text and what is happening ("Listening", "Finishing", "Done" or an error). It never takes the focus and disappears shortly after the text is typed. You can switch it off under "Pill while dictating".
+Transcribber never changes the login files and does not renew tokens. When one expires, open Claude Code or Codex once and it is renewed.
 
-### The shortcut
-
-Click "Change" and press the new shortcut; Esc cancels. It can be a combination or a single key such as F9, Pause or Numpad 0. Other apps no longer receive it while Transcribber runs, so a single key stops doing its normal job everywhere; pick one you never type with. Enter or Numpad Enter alone can't be the shortcut while "Press Enter when done" is on. If Windows or another app already uses a shortcut, the settings window says so and you choose another one.
-
-### A second key with another microphone
-
-You can add a second key that records from another microphone, for example a headset next to your desk microphone. Set it under "Second key" and choose its microphone right below it. Each key starts the same dictation with its own microphone; the route, the dictation language and the switches are the same for both. While a dictation runs, either key stops it. The second key follows the same rules as the first and has to be different from it. "Remove" clears it; it is not set until you choose one. Starting from the tray menu uses the first key's microphone.
-
-### Which window gets the text
-
-Text only goes into the window that was active when you pressed the shortcut. If you start from the tray menu or the settings window, the pill says "Click into a text field", and the first other window you switch to gets the text. If you switch to another window, typing pauses and catches up once you are back. After you stop, Transcribber waits up to 10 seconds for you to return ("Switch back to the window"); either shortcut or the tray menu ends the wait. If some text could not be typed, the pill shows the end of it for a few seconds.
-
-### Typing while you speak
-
-On the Claude route with "Type while speaking" on, Transcribber gives each sentence its own connection to Claude. When you pause after a sentence (from about 0.3 seconds), it waits up to a second for Claude to mark the sentence end with a full stop, question mark or exclamation mark, and then asks Claude for its final version of that sentence while you go on talking. Claude's final version can differ from the first guess: joined words split up, a misheard word fixed, numbers written differently, a phrase you corrected yourself dropped. In tests with synthetic speech, a sentence's final version arrived about a second after the sentence ended (median 1.0 seconds). The setting "Type" chooses what happens until then:
-
-- "Word by word" (the default): each word is typed as soon as Claude recognises it, a median of 0.7 seconds after it was spoken in those tests. When the sentence's final version arrives, Transcribber deletes back with Backspace to the first character that differs and types the rest of that sentence. Only the last sentence is corrected, so at most a sentence is retyped, and when you stop, little or nothing is left to correct.
-- "Sentence by sentence": nothing is typed while a sentence is still open; each sentence is typed once, in one piece, when its final version arrives. No Backspace is sent.
-
-At the end the window holds exactly Claude's final sentences, before Enter is pressed and the text is copied. Because Claude sees one sentence at a time, it cannot fix something across a sentence border. Speech without any pause of 0.3 seconds stays one sentence until the next pause or the stop, and a hesitation pause that Claude marks with a full stop starts a new sentence.
-
-Backspace waits while Ctrl, Alt, Shift or Win is held, because Ctrl+Backspace would delete whole words. If such a key stays pressed, the correction is not typed and the pill says so; correct the text yourself then. Backspace only goes to the window you started in, and only as often as the changed part of this dictation's own text needs. It is sent at the cursor, so leave the cursor where it is until the pill says "Done".
-
-On the Codex route each section is typed once it is recognised and is never corrected; "Type" does not apply there. With "Type while speaking" off, both routes type everything once, when you stop; on the Claude route Claude then reworks the whole dictation at once, with the full context.
-
-### Switches
-
-| Switch | What it does |
-| --- | --- |
-| "Type while speaking" ("Beim Sprechen tippen") | On by default. Claude route: typed sentence by sentence while you speak, as "Type" says. Codex route: each section is typed once it is recognised. Off: everything is typed once, when you stop. |
-| "Type" ("Tippen") | Claude route with "Type while speaking" on. "Word by word" ("Wort für Wort", the default): words are typed as they are recognised and each sentence is corrected once Claude has finished it. "Sentence by sentence" ("Satz für Satz"): each sentence is typed once, when it is finished. Inactive otherwise. |
-| "Press Enter when done" ("Zum Schluss Enter drücken") | Presses Enter after the text, which sends a chat message or runs a terminal command. Off by default. If you are in another window then, it waits for you to come back like the typing does; if you don't, Enter is not pressed and the pill says so. |
-| "Copy to clipboard" ("In die Zwischenablage kopieren") | Off by default. On: when a dictation ends, after the typing and the Enter, the whole recognised text is also put into the clipboard once, including text that could not be typed. The text is still typed, never pasted. Windows may keep the copied text in its clipboard history (Win+V). If another app holds the clipboard, the pill says the text was not copied. |
-| "Pill while dictating" ("Anzeige beim Diktieren") | On by default. Off: dictations run without the pill at the bottom of the screen. An error or a notice such as "Switch back to the window" still brings it up, and it then stays until that dictation ends. A change applies from the next dictation. |
-| "Tray icon" ("Symbol in der Taskleiste") | On by default. Off: the icon disappears from the taskbar, also from behind the "^" arrow, and with it the tray menu. To open the settings then, start Transcribber again, for example from the Start menu. To quit Transcribber, switch the icon on again and use its menu. |
-| "Start with Windows" ("Mit Windows starten") | Starts Transcribber when you sign in to Windows. On by default. |
-
-### Keep recordings
-
-"Keep recordings" ("Aufnahmen behalten") keeps your newest dictations on your PC, so a dictation that went wrong (a route error, text typed garbled or into the wrong window, a crash) can be listened to and read again instead of being spoken again. Choose Off ("Aus"), 1, 5, 10 or 20; the default is 5. A settings file from the first build of this option, which had an on/off switch, keeps 20 if it was on and is Off if it was off.
-
-Each dictation leaves two files, named after the local time you pressed the shortcut, for example `2026-12-13_14-05-09.wav` and `2026-12-13_14-05-09.txt` (a second dictation in the same second gets `-2`, then `-3`):
-
-- The WAV file holds exactly the audio Transcribber captured and sent to the route (16 kHz, mono, 16-bit, about 2 MB per minute). It is written while you speak, not at the end, and its header is brought up to date every 10 seconds of audio, so even a crash leaves a file that plays.
-- The TXT file holds the whole recognised text in UTF-8, the same text "Copy to clipboard" would copy, also when the dictation ended with an error. A dictation in which nothing was recognised gets no TXT file.
-
-Both are kept whatever happens to the dictation: a route error, nothing recognised, a lost window or a microphone that fails halfway keeps the audio up to that point. A dictation with no recognised text and less than half a second of audio, or whose microphone did not start, leaves no file.
-
-The files are in `%LOCALAPPDATA%\local.transcribber.app\recordings`. "Open folder" ("Ordner öffnen") opens it in Explorer and creates it if it is not there yet; if that fails, the status line says what to do.
-
-The number counts dictations, not files: after each dictation that was kept and saved completely, the files of all but the newest ones are deleted, the WAV and the TXT together, never the dictation that just ended and never one named after it. A dictation that leaves no file or could not be saved deletes nothing. After the clock was set back, dictations named after the new one stay, so the folder can hold more than the chosen number until they are the oldest. The number that counts is the one chosen when the dictation started. Other files in the folder are never touched. Lowering the number or choosing Off deletes nothing; with Off, nothing new is written and the files stay until you delete them yourself.
-
-If a recording cannot be saved, the pill says "Recording not saved" ("Aufnahme nicht gespeichert") at the end of the dictation, unless it has to say that the text was not copied; typing, Enter and the clipboard work as with Off, and the end of the dictation waits at most 2 seconds for the recording.
-
-When Transcribber starts, it checks the folder for WAV files of its own that a crash, a forced quit or a power loss left unfinished (their header names fewer or more samples than the file holds) and corrects the header, so they play to the last sample. It changes nothing else in them and touches no other file.
-
-A dry run (`--dry-run`) writes, deletes and repairs no recording, whatever the setting.
-
-### Tray
-
-The tray icon shows whether you are dictating: grey bars when nothing runs, a red icon while it records, and the usual orange icon while the last words are still being typed. Hovering over it says the same. At its start Transcribber asks Windows to show the icon next to the clock instead of behind the "^" arrow; if you hide it under Windows Settings › Personalization › Taskbar › Other system tray icons, it stays hidden. The switch "Tray icon" in the settings removes it from the taskbar completely.
-
-A left click on the tray icon opens the settings. The right-click menu starts and stops a dictation, opens the settings and quits the app. Closing the settings window keeps Transcribber running in the tray. Starting Transcribber a second time opens the settings of the copy that is already running.
+The [research notes](docs/research/) have the details: message formats, timings, and how often Claude rewrites its first guess.
 
 ## What leaves your PC
 
-While you dictate, your audio goes to Anthropic (Claude route) or OpenAI (Codex route), and nowhere else. On the Codex route, OpenAI's reply says that it keeps the uploaded audio for 30 days. Transcribber itself keeps your newest dictations, as audio and text, on your PC only, and sends nothing of them anywhere: the newest 5 by default, as many as "Keep recordings" says, and none with Off (see [Keep recordings](#keep-recordings)).
+Your audio goes to Anthropic (Claude route) or OpenAI (Codex route) and nowhere else. On the Codex route, OpenAI's reply says it keeps the uploaded audio for 30 days. The login token is only ever sent to the service it belongs to. There is no telemetry; the app talks to those two endpoints and nothing else.
 
-On your PC it writes two folders: its settings in `%APPDATA%\local.transcribber.app` and the data of its built-in browser view (WebView2) in `%LOCALAPPDATA%\local.transcribber.app`. Apart from the `recordings` folder inside `%LOCALAPPDATA%\local.transcribber.app`, which holds the dictations "Keep recordings" keeps as WAV and TXT files, neither holds audio or dictated text. Choosing Off deletes nothing; the files stay until you delete them. With "Copy to clipboard" on, the last dictation stays in the Windows clipboard until something else is copied, and Windows may keep it in its clipboard history.
+On your PC, the settings live in `%APPDATA%\local.transcribber.app`. With "Keep recordings" set to anything but Off (5 by default), the newest dictations stay as WAV and TXT files in `%LOCALAPPDATA%\local.transcribber.app\recordings`. Set it to Off if you don't want that; existing files then stay until you delete them.
 
-Both routes use the endpoints that Claude Code and the Codex CLI use internally for their own voice input. They are not public APIs and are not documented, so a change on either side can break a route until Transcribber is updated. Whether the terms of Anthropic and OpenAI allow this use has not been checked. The [research notes](docs/research/2026-12-03-transcription-endpoints.md) describe how the endpoints work.
+## FAQ
 
-## Known limits
+**Is this an official Anthropic or OpenAI tool?**
+No. Neither company is involved, and neither has approved it.
 
-- Windows does not let a normal app type into a window that runs as administrator. Start Transcribber as administrator too if you need that.
-- Keyboard software that remaps keys can catch a key before Windows sees it. If your shortcut does nothing, try a different key.
-- The pill stays on top of every app window, including other always-on-top windows. Windows still keeps the Start menu, search, the notification centre and games in exclusive fullscreen above it.
-- Corrections count characters, not what you see. Some editors delete an emoji with a skin tone or a flag with a single Backspace, which can then delete a little too much.
-- If you click somewhere else in the same window while a correction is being typed, the Backspaces go where the cursor now is. Wait until the pill says "Done".
-- How much Claude reworks real speech has not been measured; the numbers above come from synthetic speech ([research note](docs/research/2026-12-05-claude-live-transcript.md), [one connection per sentence](docs/research/2026-12-08-claude-sentence-streams.md)). With a microphone, room noise and real hesitations, the pauses may be found differently.
-- On the Claude route with "Type while speaking" on, each sentence is a connection of its own, and up to a second of audio after a pause is sent twice while Transcribber waits for the sentence end. Whether the service limits many short connections is not known.
+**Can my account get banned?**
+Yes, that can happen. Read the caution box at the top. Anthropic's policy forbids third-party apps from using Claude.ai logins, and it says it may enforce that without notice.
 
-## Uninstall
+**Do I need an API key?**
+No. Transcribber reads the token of the CLI you are signed in to and sends it with each request. That is also why your account is at risk.
 
-Open Settings, Apps, Installed apps, find Transcribber and choose Uninstall. This also removes its autostart entry and the shortcuts. The uninstaller offers to delete the two data folders as well; if you skip that, they stay.
+**Does it work offline or with a local Whisper model?**
+No. Both routes need the internet, and there is no local model.
 
-## Building it yourself
+**Does it run on macOS or Linux?**
+No. It types through the Windows API SendInput and relies on the rounded window corners of Windows 11.
 
-You need Rust with the MSVC toolchain. Node.js is only needed to build the installer.
+**Which apps can it type into?**
+Any window that takes keyboard input. One known exception is a window running as administrator: Windows only lets Transcribber type there if Transcribber runs as administrator too. The [manual](docs/usage.md#known-limits) lists the other limits.
+
+**Why does it type instead of pasting?**
+Pasting would overwrite your clipboard. Typing leaves the clipboard alone, and the target window never loses its focus.
+
+## Build it yourself
+
+You need Rust with the MSVC toolchain. Node.js is only needed for the installer.
 
 ```powershell
 cd src-tauri
 cargo test                     # unit tests, including replays of recorded Claude streams
-cargo run -- --dry-run         # debug build: runs everything, but never types, never presses Enter, never touches the clipboard and writes, deletes or repairs no recording
+cargo run -- --dry-run         # runs everything, but never types, never presses Enter, never touches the clipboard and writes, deletes or repairs no recording
 cargo build --release          # target\release\transcribber.exe
 ```
 
-To build the installer, run `npx @tauri-apps/cli@2 build` in the repository root. It ends up in `src-tauri\target\release\bundle\nsis`.
+`npx @tauri-apps/cli@2 build` in the repository root builds the installer into `src-tauri\target\release\bundle\nsis`. Only one copy of Transcribber runs at a time: quit the installed one from its tray menu before you start a build, otherwise the build only opens the settings of the installed copy. A release build also points the autostart entry at itself when it starts; debug builds never touch it. [CONTRIBUTING.md](CONTRIBUTING.md) has the checks a pull request has to pass, the live tests and how releases are made.
 
-Only one copy of Transcribber runs at a time. Quit the installed copy from its tray menu before you start a build, otherwise the build only opens the settings of the installed copy. A release build also points the autostart entry at itself when it starts; debug builds never touch it.
+## How this repository was built
 
-The live tests call both real services with a recording you provide (16 kHz, mono, 16-bit WAV):
-
-```powershell
-$env:TRANSCRIBBER_TEST_WAV = "C:\path\to\sample.wav"
-cargo test -- --ignored live_
-```
-
-There is no npm step for the app itself. The interface is plain HTML, CSS and JavaScript in `ui/`.
-
-### Making a release
-
-Raise `version` in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml` and the placeholder in `.github/ISSUE_TEMPLATE/bug.yml`, run `cargo build` in `src-tauri` so that `Cargo.lock` picks up the new version, commit these four files, and push a tag with the same version:
-
-```powershell
-git tag v<version>
-git push origin v<version>
-```
-
-The [release workflow](.github/workflows/release.yml) checks that the tag matches both version fields, builds the installer on GitHub, writes `SHA256SUMS.txt` (the agent prompt above checks it) and creates a draft release with both files. Check the draft, write what changed and publish it. Started by hand (Actions, Release, Run workflow), the workflow only builds, writes the checksum and keeps both files as a workflow artifact for seven days.
-
-Once the repository is public, the workflow also attests where the installer was built. Anyone can check that with:
-
-```powershell
-gh attestation verify Transcribber_<version>_x64-setup.exe --repo maystudios/Transcribber
-```
-
-## Project documents
-
-- [APP.md](APP.md): goals, fixed decisions and working rules for the people and AI agents who work on the app (German).
-- [DESIGN.md](DESIGN.md): how the app looks and moves, with the reasons.
-- [docs/research/](docs/research/): how the two speech endpoints work, and how the Claude stream reworks its text, with measurements.
-- [anti-slop/](anti-slop/): the design audit and the checks it passed before delivery.
-
-## Code map
-
-| File | What it does |
-| --- | --- |
-| `src-tauri/src/main.rs` | tray, windows, commands, registration of both shortcuts |
-| `src-tauri/src/session.rs` | one dictation from start to finish: live typing and corrections, Enter, clipboard, the recording, updates for the pill |
-| `src-tauri/src/diff.rs` | the Backspaces and text that turn what was typed into what Claude now says |
-| `src-tauri/src/audio.rs` | microphone capture, converted to 16 kHz mono, with a copy of each chunk for a kept dictation; the WAV header for the Codex upload and the recordings |
-| `src-tauri/src/recordings.rs` | "Keep recordings": writes each dictation's WAV while it runs and its TXT at the end, deletes the oldest beyond the chosen number, repairs WAV files a crash left unfinished, opens the folder |
-| `src-tauri/src/providers/claude/` | Claude voice stream client (`socket.rs`); one stream per sentence while typing live: the cut rule (`cut.rs`), the warm spare and the stream lifecycle (`streams.rs`), sentence finals in order and trimmed (`segments.rs`, `sentences.rs`) |
-| `src-tauri/src/providers/voice_activity.rs` | speech or silence per 20 ms, used by both routes to find pauses |
-| `src-tauri/src/providers/codex.rs` | cuts speech at pauses and sends each section to Codex in order |
-| `src-tauri/src/inject.rs` | types text, presses Backspace and Enter through Windows input |
-| `src-tauri/src/clipboard.rs` | puts the whole text into the clipboard when "Copy to clipboard" is on |
-| `src-tauri/src/overlay.rs` | the pill at the bottom of the screen, which never takes the focus |
-| `src-tauri/src/tray.rs` | the tray icon for each state, and keeping it visible next to the clock |
-| `src-tauri/src/i18n.rs` | English and German texts (`src-tauri/i18n/`) |
-| `src-tauri/src/chrome.rs` | rounded window corners |
-| `src-tauri/src/autostart.rs` | the autostart entry in the registry |
-| `src-tauri/src/auth.rs` | reads the CLI sign-in tokens |
-| `src-tauri/src/settings.rs` | loads, checks and saves the settings |
-| `src-tauri/windows/hooks.nsh` | installer hook that removes the autostart entry on uninstall |
+Most of the code was written by AI coding agents, mainly Claude Code; a co-developer added features through pull requests. The rules the agents work under are in [APP.md](APP.md) (the internal working spec, in German) and [AGENTS.md](AGENTS.md). APP.md was written before the decision to publish, so some of it is out of date: it still says, for example, that the app is not published. [DESIGN.md](DESIGN.md) explains the look and the reasons behind it, [docs/research/](docs/research/) holds the measurements, and [anti-slop/](anti-slop/) the design audit the interface went through.
 
 ## Contributing
 
-Bug reports and ideas are welcome as issues. Before you send a pull request, read [CONTRIBUTING.md](CONTRIBUTING.md). Security problems go through the Security tab instead; see [SECURITY.md](SECURITY.md).
+Bug reports and ideas are welcome as issues. Read [CONTRIBUTING.md](CONTRIBUTING.md) before you open a pull request. Security problems go through the Security tab instead; see [SECURITY.md](SECURITY.md).
 
 ## License
 
-Transcribber is licensed under either of the [Apache License 2.0](LICENSE-APACHE) or the [MIT license](LICENSE-MIT), at your option.
+Transcribber is licensed under either of the [Apache License 2.0](LICENSE-APACHE) or the [MIT license](LICENSE-MIT), at your option. Both come without any warranty.
+
+Claude and Claude Code are trademarks of Anthropic. ChatGPT, Codex and OpenAI are trademarks of OpenAI. Their logos appear in the app only to name the route you pick. This project is not affiliated with either company.
+
+## Star history
+
+<a href="https://star-history.com/#maystudios/Transcribber&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=maystudios/Transcribber&type=Date&theme=dark">
+    <img alt="Star history of maystudios/Transcribber" src="https://api.star-history.com/svg?repos=maystudios/Transcribber&type=Date">
+  </picture>
+</a>

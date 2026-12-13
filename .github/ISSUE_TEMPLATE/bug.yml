@@ -5,8 +5,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        Never paste the contents of `.credentials.json`, `auth.json` or any other sign-in file, and remove tokens from screenshots.
+        Never paste the contents of `.credentials.json`, `auth.json` or any other sign-in file, and remove tokens from screenshots. Don't attach kept recordings or transcripts of your dictations.
         Security problems do not belong here; see [SECURITY.md](https://github.com/maystudios/Transcribber/blob/main/SECURITY.md).
+        Problems with your Claude or ChatGPT account, such as limits or a suspension, are between you and the provider; this project cannot help with them.
   - type: input
     id: version
     attributes:
@@ -37,7 +38,7 @@ body:
   - type: input
     id: hotkey
     attributes:
-      label: Hotkey
+      label: Shortcut
       placeholder: Ctrl+Shift+Space
   - type: input
     id: target
@@ -48,7 +49,7 @@ body:
     id: what
     attributes:
       label: What happened
-      description: What you did, what you expected and what happened instead. Copy the text of the error bar if there was one.
+      description: What you did, what you expected and what happened instead. Copy the text the pill showed if there was an error.
     validations:
       required: true
   - type: textarea
