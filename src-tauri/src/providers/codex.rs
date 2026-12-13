@@ -18,7 +18,7 @@ use crate::auth::{self, CodexAuth};
 use crate::i18n::{text, text_with};
 
 const ENDPOINT: &str = "https://chatgpt.com/backend-api/transcribe";
-const USER_AGENT: &str = "codex_cli_rs/0.1 (Windows)";
+const USER_AGENT: &str = concat!("transcribber/", env!("CARGO_PKG_VERSION"));
 
 /// A segment needs at least this much speech, otherwise it is dropped (avoids hallucinated text).
 const MIN_SPEECH_MS: u32 = 250;
@@ -127,7 +127,7 @@ async fn transcribe(auth: Arc<CodexAuth>, samples: Vec<i16>) -> Result<String, S
     let mut request = client()
         .post(ENDPOINT)
         .bearer_auth(&auth.access_token)
-        .header("originator", "codex_cli_rs")
+        .header("originator", "transcribber")
         .multipart(Form::new().part("file", file));
     if let Some(account_id) = &auth.account_id {
         request = request.header("chatgpt-account-id", account_id);

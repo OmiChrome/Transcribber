@@ -19,7 +19,7 @@ use crate::auth;
 use crate::i18n::{text, text_with};
 
 const ENDPOINT: &str = "wss://api.anthropic.com/api/ws/speech_to_text/voice_stream";
-const USER_AGENT: &str = "claude-cli/2.1.336 (external, cli)";
+const USER_AGENT: &str = concat!("transcribber/", env!("CARGO_PKG_VERSION"));
 const KEEP_ALIVE: &str = r#"{"type":"KeepAlive"}"#;
 const CLOSE_STREAM: &str = r#"{"type":"CloseStream"}"#;
 const KEEP_ALIVE_EVERY: Duration = Duration::from_secs(8);
@@ -162,7 +162,6 @@ impl VoiceSocket {
         let headers = request.headers_mut();
         headers.insert(header::AUTHORIZATION, bearer);
         headers.insert(header::USER_AGENT, HeaderValue::from_static(USER_AGENT));
-        headers.insert("x-app", HeaderValue::from_static("cli"));
         Ok(request)
     }
 }
@@ -272,6 +271,21 @@ async fn stream(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_itself_as_transcribber_not_as_claude_code() {
+        let socket = VoiceSocket {
+            token: "token".to_owned(),
+            language: "en".to_owned(),
+        };
+        let request = socket.request().expect("request");
+        let headers = request.headers();
+        assert_eq!(
+            headers[header::USER_AGENT],
+            concat!("transcribber/", env!("CARGO_PKG_VERSION"))
+        );
+        assert!(headers.get("x-app").is_none(), "no Claude Code client header");
+    }
 
     #[test]
     fn parses_server_messages() {
