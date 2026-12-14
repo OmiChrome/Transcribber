@@ -33,7 +33,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/demo.webp" width="880" alt="Staged product film of Transcribber for Windows 11: Ctrl+Shift+Space starts a dictation in a terminal, the pill at the bottom shows voice bars and live text while the words are typed, Transcribber fixes a changed word with Backspace and presses Enter. Then the same shortcut types a reply into a chat window.">
+  <img src="docs/demo.webp" width="880" alt="Staged product film of Transcribber for Windows 11: the keys Ctrl+Shift+Space turn into the dictation pill, the words appear in a terminal while the pill shows voice bars and live text, Transcribber fixes a changed word with Backspace, presses Enter and shows Done. Then the pill grows into the end card.">
 </p>
 
 ## Why
