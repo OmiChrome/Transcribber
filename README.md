@@ -12,7 +12,7 @@
 <p align="center">
   <b>Voice typing for the window you are working in, on Windows.</b><br>
   Press a shortcut, talk, press it again. Your words are typed where your cursor is: Claude Code, Codex, a terminal, a browser, an editor.<br>
-  The speech recognition comes from the Claude Code or Codex CLI login you already have.
+  Free and open source. No API key: the speech recognition comes from the Claude Code or Codex CLI login you already have.
 </p>
 
 <p align="center">
@@ -33,7 +33,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/demo.webp" width="880" alt="Staged product film of Transcribber for Windows 11: the keys Ctrl+Shift+Space turn into the dictation pill, the words appear in a terminal while the pill shows voice bars and live text, Transcribber fixes a changed word with Backspace, presses Enter and shows Done. Then the pill grows into the end card.">
+  <img src="docs/demo.webp" width="880" alt="Staged product film of Transcribber for Windows 11. It opens with: Free voice typing for Windows 11, free and open source, no API key, runs on your Claude Code or Codex subscription. Then the keys Ctrl+Shift+Space turn into the dictation pill, the words appear in a terminal while the pill shows voice bars and live text, Transcribber fixes a changed word with Backspace, presses Enter and shows Done. Then the pill grows into the end card.">
 </p>
 
 ## Why
