@@ -33,7 +33,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/demo.gif" width="880" alt="Staged demo: Ctrl+Shift+Space starts a dictation in a terminal. The pill at the bottom shows voice bars and live text while the words are typed into the terminal, one changed word is fixed with Backspace, and Enter sends the line. Then the same shortcut types a reply into a chat window.">
+  <img src="docs/demo.webp" width="880" alt="Staged product film of Transcribber for Windows 11: Ctrl+Shift+Space starts a dictation in a terminal, the pill at the bottom shows voice bars and live text while the words are typed, Transcribber fixes a changed word with Backspace and presses Enter. Then the same shortcut types a reply into a chat window.">
 </p>
 
 ## Why
@@ -162,7 +162,7 @@ cargo build --release          # target\release\transcribber.exe
 
 ## How this repository was built
 
-Most of the code was written by AI coding agents, mainly Claude Code; a co-developer added features through pull requests. The rules the agents work under are in [APP.md](APP.md) (the internal working spec, in German) and [AGENTS.md](AGENTS.md). APP.md was written before the decision to publish, so some of it is out of date: it still says, for example, that the app is not published. [DESIGN.md](DESIGN.md) explains the look and the reasons behind it, [docs/research/](docs/research/) holds the measurements, and [anti-slop/](anti-slop/) the design audit the interface went through.
+Most of the code was written by AI coding agents, mainly Claude Code; a co-developer added features through pull requests. The rules the agents work under are in [APP.md](APP.md) (the internal working spec, in German) and [AGENTS.md](AGENTS.md). APP.md was written before the decision to publish, so parts of it may be out of date. [DESIGN.md](DESIGN.md) explains the look and the reasons behind it, [docs/research/](docs/research/) holds the measurements, and [anti-slop/](anti-slop/) the design audit the interface went through.
 
 ## Contributing
 
