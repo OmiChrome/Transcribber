@@ -33,7 +33,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/demo.webp" width="880" alt="Staged product film of Transcribber for Windows 11. It opens with: Free voice typing for Windows 11, free and open source, no API key, runs on your Claude Code or Codex subscription. Then the keys Ctrl+Shift+Space turn into the dictation pill, the words appear in a terminal while the pill shows voice bars and live text, Transcribber fixes a changed word with Backspace, presses Enter and shows Done. Then the pill grows into the end card.">
+  <img src="docs/demo.webp" width="880" alt="Staged product film of Transcribber for Windows 11. It opens with: Free voice typing for Windows 11, free and open source, no API key, runs on your Claude Code or Codex subscription. Then it says: press any key you like, talk, press it again, with the example keys F9, Pause and Ctrl+Shift+Space; Ctrl+Shift+Space turn into the dictation pill, the words appear in a terminal while the pill shows voice bars and live text, Transcribber fixes a changed word with Backspace, presses Enter and shows Done. Then the pill grows into the end card.">
 </p>
 
 ## Why
