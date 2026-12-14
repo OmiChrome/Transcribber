@@ -33,7 +33,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/hero.png" width="880" alt="Transcribber's settings window twice, side by side: on the left with the Claude Code route in orange, on the right with the Codex route in green. Below them the dictation pill at the bottom of the screen, showing live text while you speak.">
+  <img src="docs/demo.gif" width="880" alt="Staged demo: Ctrl+Shift+Space starts a dictation in a terminal. The pill at the bottom shows voice bars and live text while the words are typed into the terminal, one changed word is fixed with Backspace, and Enter sends the line. Then the same shortcut types a reply into a chat window.">
 </p>
 
 ## Why
@@ -53,6 +53,10 @@ It types the way a keyboard does. The window keeps its focus, nothing is pasted,
 - A small pill at the bottom of the screen shows your voice level and the live text. It never takes the focus.
 - The interface is in English or German. On the Claude route you choose the dictation language (German by default; also English, French, Spanish, Italian, Dutch, Polish, Portuguese or Turkish). Codex detects the language by itself.
 - It is small: Rust and Tauri 2, plain HTML, CSS and JavaScript, no Electron, an installer of about 2 MB. It installs for your Windows user without admin rights.
+
+<p align="center">
+  <img src="docs/screenshots/hero.png" width="880" alt="Transcribber's settings window twice, side by side: on the left with the Claude Code route in orange, on the right with the Codex route in green. Below them the dictation pill at the bottom of the screen, showing live text while you speak.">
+</p>
 
 ## Quick start
 
