@@ -18,8 +18,41 @@ use std::time::{Duration, SystemTime};
 
 use tauri::{AppHandle, Manager};
 use tokio::sync::oneshot;
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::SYSTEMTIME;
+#[cfg(windows)]
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
+
+/// The fields of the Win32 SYSTEMTIME that the file names use.
+#[cfg(not(windows))]
+#[allow(non_snake_case, dead_code)]
+struct SYSTEMTIME {
+    wYear: u16,
+    wMonth: u16,
+    wDayOfWeek: u16,
+    wDay: u16,
+    wHour: u16,
+    wMinute: u16,
+    wSecond: u16,
+    wMilliseconds: u16,
+}
+
+/// The local time from libc.
+#[cfg(not(windows))]
+#[allow(non_snake_case)]
+unsafe fn GetLocalTime(out: &mut SYSTEMTIME) {
+    let now = libc::time(std::ptr::null_mut());
+    let mut tm: libc::tm = std::mem::zeroed();
+    if libc::localtime_r(&now, &mut tm).is_null() {
+        return;
+    }
+    out.wYear = (tm.tm_year + 1900) as u16;
+    out.wMonth = (tm.tm_mon + 1) as u16;
+    out.wDay = tm.tm_mday as u16;
+    out.wHour = tm.tm_hour as u16;
+    out.wMinute = tm.tm_min as u16;
+    out.wSecond = tm.tm_sec as u16;
+}
 
 use crate::audio::{self, TARGET_RATE};
 use crate::i18n;
@@ -79,6 +112,16 @@ fn open_with(dir: &Path, open: impl FnOnce(&Path) -> io::Result<()>) -> Result<(
 
 /// Starts Windows Explorer on `dir`. Does not wait for Explorer; a thread of its own does, so the
 /// finished process is cleaned up.
+#[cfg(not(windows))]
+fn open_in_explorer(dir: &Path) -> io::Result<()> {
+    let mut child = std::process::Command::new("xdg-open").arg(dir).spawn()?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
+#[cfg(windows)]
 fn open_in_explorer(dir: &Path) -> io::Result<()> {
     let windows =
         std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from);

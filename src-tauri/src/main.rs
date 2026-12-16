@@ -2,12 +2,26 @@
 
 mod audio;
 mod auth;
+#[cfg(windows)]
 mod autostart;
+#[cfg(not(windows))]
+#[path = "autostart_linux.rs"]
+mod autostart;
+#[cfg(windows)]
+mod chrome;
+#[cfg(not(windows))]
+#[path = "chrome_linux.rs"]
 mod chrome;
 mod clipboard;
 mod diff;
 mod i18n;
 mod inject;
+#[cfg(not(windows))]
+mod inject_linux;
+#[cfg(windows)]
+mod overlay;
+#[cfg(not(windows))]
+#[path = "overlay_linux.rs"]
 mod overlay;
 mod providers;
 mod recordings;
@@ -35,6 +49,9 @@ use crate::settings::{Hotkey, Settings};
 /// Command-line flag for testing: everything runs, but nothing is typed, Enter is never pressed,
 /// the clipboard is never touched and no recording is written, deleted or repaired.
 const DRY_RUN_FLAG: &str = "--dry-run";
+/// Starts or stops a dictation in the running app (bind it to a key in the desktop's shortcut
+/// settings; Wayland gives apps no global hotkeys).
+const TOGGLE_FLAG: &str = "--toggle";
 /// Tells both windows the new string table after the app language changed.
 const LANGUAGE_EVENT: &str = "app://language";
 const TRAY_ID: &str = "main";
@@ -407,6 +424,17 @@ fn show_settings(app: &AppHandle) {
     let _ = window.set_focus();
 }
 
+/// Under Wayland, run the windows through XWayland so the overlay can stay on top and be placed,
+/// and turn off WebKit's DMA-BUF renderer, which shows blank windows on some GPUs.
+#[cfg(target_os = "linux")]
+fn linux_env() {
+    for (key, value) in [("GDK_BACKEND", "x11"), ("WEBKIT_DISABLE_DMABUF_RENDERER", "1")] {
+        if std::env::var_os(key).is_none() {
+            std::env::set_var(key, value);
+        }
+    }
+}
+
 /// The tray menu in the current app language; rebuilt when the language changes.
 fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let toggle = MenuItem::with_id(app, "toggle", text("tray.toggle"), true, None::<&str>)?;
@@ -448,11 +476,15 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 }
 
 fn main() {
+    #[cfg(target_os = "linux")]
+    linux_env();
     let dry_run = std::env::args().any(|arg| arg == DRY_RUN_FLAG);
     tauri::Builder::default()
         // Must be the first plugin: a second start only opens the settings of the running app.
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            if args.iter().any(|arg| arg == DRY_RUN_FLAG) && !app.state::<AppState>().dry_run {
+            if args.iter().any(|arg| arg == TOGGLE_FLAG) {
+                session::toggle(app, Hotkey::First);
+            } else if args.iter().any(|arg| arg == DRY_RUN_FLAG) && !app.state::<AppState>().dry_run {
                 // The flag cannot reach a running instance, which would really type.
                 notify_settings(app, &text("app.alreadyRunning"));
             } else {

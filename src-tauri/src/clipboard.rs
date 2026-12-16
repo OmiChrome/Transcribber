@@ -2,15 +2,21 @@
 //! clipboard". Nothing else: typing never goes through the clipboard (inject.rs), the previous
 //! content is not restored, and nothing is ever read from the clipboard.
 
+#[cfg(windows)]
 use std::io;
+#[cfg(windows)]
 use std::ptr;
 use std::time::{Duration, Instant};
 
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::GlobalFree;
+#[cfg(windows)]
 use windows_sys::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
 };
+#[cfg(windows)]
 use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+#[cfg(windows)]
 use windows_sys::Win32::System::Ole::CF_UNICODETEXT;
 
 /// Another app may hold the clipboard open for a moment, so a failed copy is tried again, `PAUSE`
@@ -55,6 +61,7 @@ pub fn write_with_retry(
 
 /// `text` with every line feed that does not follow a carriage return turned into CR LF, as
 /// CF_UNICODETEXT expects; existing CR LF pairs stay as they are.
+#[cfg_attr(not(windows), allow(dead_code))]
 fn crlf(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + text.matches('\n').count());
     let mut previous = None;
@@ -69,9 +76,45 @@ fn crlf(text: &str) -> String {
 }
 
 /// The real Windows clipboard.
+#[cfg(windows)]
 #[derive(Clone, Copy)]
 pub struct WindowsClipboard;
+#[cfg(windows)]
+pub type SystemClipboard = WindowsClipboard;
 
+/// The Linux clipboard: wl-copy (Wayland), else xclip (X11).
+#[cfg(not(windows))]
+#[derive(Clone, Copy)]
+pub struct SystemClipboard;
+
+#[cfg(not(windows))]
+impl Writer for SystemClipboard {
+    fn write_text(&self, text: &str) -> Result<(), String> {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        let tools: [(&str, &[&str]); 2] = [("wl-copy", &[]), ("xclip", &["-selection", "clipboard"])];
+        for (program, args) in tools {
+            let Ok(mut child) = Command::new(program)
+                .args(args)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+            else {
+                continue;
+            };
+            if let Some(mut pipe) = child.stdin.take() {
+                let _ = pipe.write_all(text.as_bytes());
+            }
+            if child.wait().is_ok_and(|status| status.success()) {
+                return Ok(());
+            }
+        }
+        Err("clipboard not set: install wl-clipboard or xclip".to_owned())
+    }
+}
+
+#[cfg(windows)]
 impl Writer for WindowsClipboard {
     fn write_text(&self, text: &str) -> Result<(), String> {
         let wide: Vec<u16> = crlf(text).encode_utf16().chain(Some(0)).collect();
@@ -110,6 +153,7 @@ impl Writer for WindowsClipboard {
 
 /// A movable global memory block holding `wide` (UTF-16 with its closing zero), as
 /// CF_UNICODETEXT requires.
+#[cfg(windows)]
 fn unicode_block(wide: &[u16]) -> Result<*mut core::ffi::c_void, String> {
     let bytes = std::mem::size_of_val(wide);
     // SAFETY: the block is allocated with `bytes` bytes, locked before it is written and written

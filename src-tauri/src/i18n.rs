@@ -8,6 +8,7 @@ use std::sync::OnceLock;
 
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
+#[cfg(windows)]
 use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
 
 const EN: &str = include_str!("../i18n/en.json");
@@ -25,11 +26,28 @@ pub enum Language {
 
 impl Language {
     /// German when the Windows display language is German, otherwise English.
+    #[cfg(windows)]
     pub fn system() -> Self {
         // SAFETY: GetUserDefaultUILanguage has no preconditions.
         Self::from_langid(unsafe { GetUserDefaultUILanguage() })
     }
 
+    /// German when LANG or LC_ALL starts with "de", otherwise English.
+    #[cfg(not(windows))]
+    pub fn system() -> Self {
+        let lang = std::env::var("LC_ALL")
+            .ok()
+            .filter(|v| !v.is_empty())
+            .or_else(|| std::env::var("LANG").ok())
+            .unwrap_or_default();
+        if lang.starts_with("de") {
+            Language::De
+        } else {
+            Language::En
+        }
+    }
+
+    #[cfg_attr(not(windows), allow(dead_code))]
     fn from_langid(langid: u16) -> Self {
         if langid & 0x3ff == LANG_GERMAN {
             Language::De

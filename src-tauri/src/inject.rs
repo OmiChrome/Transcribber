@@ -2,30 +2,46 @@
 //! deletes with Backspace, checking before every batch that it is still the intended window. The
 //! clipboard is never touched.
 
+#[cfg(windows)]
 use std::mem::size_of;
+#[cfg(windows)]
 use std::thread::sleep;
 use std::time::Duration;
 
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::HWND;
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+#[cfg(windows)]
+pub use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS,
     KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, VIRTUAL_KEY, VK_BACK, VK_CONTROL, VK_LWIN, VK_MENU,
     VK_RETURN, VK_RWIN, VK_SHIFT,
 };
+#[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetClassNameW, GetForegroundWindow, GetWindowThreadProcessId,
 };
+
+#[cfg(not(windows))]
+pub use crate::inject_linux::{
+    INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP,
+    KEYEVENTF_UNICODE, VIRTUAL_KEY, VK_BACK, VK_RETURN,
+};
+#[cfg(not(windows))]
+#[allow(unused_imports)]
+pub use crate::inject_linux::{foreground_window, is_typing_target};
 
 /// Identifies a top-level window (its HWND as a number, so it can cross threads).
 pub type WindowId = isize;
 
 /// The window that currently receives keyboard input.
+#[cfg(windows)]
 pub fn foreground_window() -> WindowId {
     // SAFETY: GetForegroundWindow has no preconditions.
     unsafe { GetForegroundWindow() as WindowId }
 }
 
 /// Shell surfaces that take the focus but never take dictated text.
+#[cfg(windows)]
 const SHELL_CLASSES: &[&str] = &[
     "Shell_TrayWnd",
     "Shell_SecondaryTrayWnd",
@@ -40,6 +56,7 @@ const SHELL_CLASSES: &[&str] = &[
 
 /// True for a window that dictated text may go into: not one of ours (settings window, the
 /// hidden tray window that owns the open tray menu) and not the taskbar or desktop.
+#[cfg(windows)]
 pub fn is_typing_target(window: WindowId) -> bool {
     if window == 0 {
         return false;
@@ -114,8 +131,10 @@ pub trait Keyboard: Send + Sync {
 }
 
 /// The real keyboard.
+#[cfg(windows)]
 pub struct SendInputKeyboard;
 
+#[cfg(windows)]
 impl Keyboard for SendInputKeyboard {
     fn foreground(&self) -> WindowId {
         foreground_window()
