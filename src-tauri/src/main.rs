@@ -428,7 +428,10 @@ fn show_settings(app: &AppHandle) {
 /// and turn off WebKit's DMA-BUF renderer, which shows blank windows on some GPUs.
 #[cfg(target_os = "linux")]
 fn linux_env() {
-    for (key, value) in [("GDK_BACKEND", "x11"), ("WEBKIT_DISABLE_DMABUF_RENDERER", "1")] {
+    for (key, value) in [
+        ("GDK_BACKEND", "x11"),
+        ("WEBKIT_DISABLE_DMABUF_RENDERER", "1"),
+    ] {
         if std::env::var_os(key).is_none() {
             std::env::set_var(key, value);
         }
@@ -484,7 +487,8 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             if args.iter().any(|arg| arg == TOGGLE_FLAG) {
                 session::toggle(app, Hotkey::First);
-            } else if args.iter().any(|arg| arg == DRY_RUN_FLAG) && !app.state::<AppState>().dry_run {
+            } else if args.iter().any(|arg| arg == DRY_RUN_FLAG) && !app.state::<AppState>().dry_run
+            {
                 // The flag cannot reach a running instance, which would really type.
                 notify_settings(app, &text("app.alreadyRunning"));
             } else {

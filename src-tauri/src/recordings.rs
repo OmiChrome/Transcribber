@@ -25,7 +25,7 @@ use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 
 /// The fields of the Win32 SYSTEMTIME that the file names use.
 #[cfg(not(windows))]
-#[allow(non_snake_case, dead_code)]
+#[allow(non_snake_case, dead_code, clippy::upper_case_acronyms)]
 struct SYSTEMTIME {
     wYear: u16,
     wMonth: u16,

@@ -80,7 +80,7 @@ fn crlf(text: &str) -> String {
 #[derive(Clone, Copy)]
 pub struct WindowsClipboard;
 #[cfg(windows)]
-pub type SystemClipboard = WindowsClipboard;
+pub use WindowsClipboard as SystemClipboard;
 
 /// The Linux clipboard: wl-copy (Wayland), else xclip (X11).
 #[cfg(not(windows))]
@@ -92,7 +92,8 @@ impl Writer for SystemClipboard {
     fn write_text(&self, text: &str) -> Result<(), String> {
         use std::io::Write;
         use std::process::{Command, Stdio};
-        let tools: [(&str, &[&str]); 2] = [("wl-copy", &[]), ("xclip", &["-selection", "clipboard"])];
+        let tools: [(&str, &[&str]); 2] =
+            [("wl-copy", &[]), ("xclip", &["-selection", "clipboard"])];
         for (program, args) in tools {
             let Ok(mut child) = Command::new(program)
                 .args(args)

@@ -79,7 +79,6 @@ fn window(app: &AppHandle) -> Option<WebviewWindow> {
     app.get_webview_window(LABEL)
 }
 
-
 pub fn prepare(app: &AppHandle) {
     // Click-through is set in `show`: GTK cannot set it on a window that was never shown.
     if let Some(window) = window(app) {

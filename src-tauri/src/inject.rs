@@ -22,13 +22,13 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 #[cfg(not(windows))]
+#[allow(unused_imports)]
+pub use crate::inject_linux::{foreground_window, is_typing_target};
+#[cfg(not(windows))]
 pub use crate::inject_linux::{
     INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP,
     KEYEVENTF_UNICODE, VIRTUAL_KEY, VK_BACK, VK_RETURN,
 };
-#[cfg(not(windows))]
-#[allow(unused_imports)]
-pub use crate::inject_linux::{foreground_window, is_typing_target};
 
 /// Identifies a top-level window (its HWND as a number, so it can cross threads).
 pub type WindowId = isize;

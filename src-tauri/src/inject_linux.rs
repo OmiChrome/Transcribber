@@ -1,7 +1,12 @@
 //! Linux stand-in for the Win32 keyboard: the same INPUT shapes the typing code builds, sent with
 //! an external tool (ydotool, wtype or xdotool, the first that works). Wayland does not tell an app
 //! which window has the focus, so the focused window is always "the target".
-#![allow(non_camel_case_types, non_snake_case, dead_code)]
+#![allow(
+    non_camel_case_types,
+    non_snake_case,
+    dead_code,
+    clippy::upper_case_acronyms
+)]
 
 use std::io::Write;
 use std::process::{Command, Stdio};
@@ -107,7 +112,11 @@ fn run(program: &str, args: &[String], stdin: Option<&str>) -> bool {
         .args(args)
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
-        .stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() });
+        .stdin(if stdin.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        });
     let Ok(mut child) = command.spawn() else {
         return false;
     };
@@ -130,11 +139,15 @@ fn run(program: &str, args: &[String], stdin: Option<&str>) -> bool {
 fn perform(tool: Tool, action: &Action) -> bool {
     let s = |v: &[&str]| v.iter().map(|a| a.to_string()).collect::<Vec<_>>();
     match (tool, action) {
-        (Tool::Ydotool, Action::Text(text)) => {
-            run("ydotool", &s(&["type", "--key-delay", "2", "--file", "-"]), Some(text))
-        }
+        (Tool::Ydotool, Action::Text(text)) => run(
+            "ydotool",
+            &s(&["type", "--key-delay", "2", "--file", "-"]),
+            Some(text),
+        ),
         (Tool::Ydotool, Action::Backspace(n)) => {
-            let keys: Vec<String> = (0..*n).flat_map(|_| ["14:1".to_owned(), "14:0".to_owned()]).collect();
+            let keys: Vec<String> = (0..*n)
+                .flat_map(|_| ["14:1".to_owned(), "14:0".to_owned()])
+                .collect();
             let mut args = s(&["key", "--key-delay", "2"]);
             args.extend(keys);
             run("ydotool", &args, None)
@@ -149,9 +162,11 @@ fn perform(tool: Tool, action: &Action) -> bool {
             run("wtype", &args, None)
         }
         (Tool::Wtype, Action::Enter) => run("wtype", &s(&["-k", "Return"]), None),
-        (Tool::Xdotool, Action::Text(text)) => {
-            run("xdotool", &s(&["type", "--delay", "2", "--file", "-"]), Some(text))
-        }
+        (Tool::Xdotool, Action::Text(text)) => run(
+            "xdotool",
+            &s(&["type", "--delay", "2", "--file", "-"]),
+            Some(text),
+        ),
         (Tool::Xdotool, Action::Backspace(n)) => run(
             "xdotool",
             &s(&["key", "--repeat", &n.to_string(), "BackSpace"]),
@@ -214,7 +229,13 @@ mod tests {
         INPUT {
             r#type: INPUT_KEYBOARD,
             Anonymous: INPUT_0 {
-                ki: KEYBDINPUT { wVk: vk, wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: 0 },
+                ki: KEYBDINPUT {
+                    wVk: vk,
+                    wScan: scan,
+                    dwFlags: flags,
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
             },
         }
     }
@@ -234,7 +255,11 @@ mod tests {
         inputs.push(key(VK_RETURN, 0, KEYEVENTF_KEYUP));
         assert_eq!(
             actions(&inputs),
-            vec![Action::Text("hé😀".into()), Action::Backspace(2), Action::Enter]
+            vec![
+                Action::Text("hé😀".into()),
+                Action::Backspace(2),
+                Action::Enter
+            ]
         );
     }
 }
