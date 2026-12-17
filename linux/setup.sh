@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# Transcribber on CachyOS / Arch (KDE Plasma, Wayland): installs deps, builds, installs, sets up typing.
+# Transcribber on CachyOS / Arch (KDE Plasma, Wayland): installs deps, downloads the prebuilt app,
+# sets up typing. Nothing is compiled. Run:  curl -fsSL <raw url of this file> | bash
 set -euo pipefail
-cd "$(dirname "$0")/.."
+REPO="https://github.com/OmiChrome/Transcribber"
+BIN_URL="$REPO/releases/download/linux-latest/transcribber"
+ICON_URL="$REPO/raw/main/src-tauri/icons/icon.png"
 
 echo "==> Packages"
-pkgs=(base-devel webkit2gtk-4.1 libayatana-appindicator alsa-lib ydotool wl-clipboard)
-command -v cargo >/dev/null || pkgs+=(rust)
+pkgs=(webkit2gtk-4.1 libayatana-appindicator alsa-lib openssl ydotool wl-clipboard curl)
 sudo pacman -S --needed --noconfirm "${pkgs[@]}"
 
 echo "==> Typing permission (ydotool needs /dev/uinput)"
@@ -31,10 +33,12 @@ systemctl --user disable --now ydotool.service 2>/dev/null || true
 systemctl --user enable --now transcribber-ydotoold.service
 systemctl --user restart transcribber-ydotoold.service
 
-echo "==> Build (a few minutes)"
-(cd src-tauri && cargo build --release)
-install -Dm755 src-tauri/target/release/transcribber "$HOME/.local/bin/transcribber"
-install -Dm644 src-tauri/icons/icon.png "$HOME/.local/share/icons/hicolor/256x256/apps/transcribber.png"
+echo "==> Download the app (prebuilt, no compiling)"
+pkill -x transcribber 2>/dev/null || true
+mkdir -p "$HOME/.local/bin" "$HOME/.local/share/icons/hicolor/256x256/apps"
+curl -fL --progress-bar -o "$HOME/.local/bin/transcribber" "$BIN_URL"
+chmod +x "$HOME/.local/bin/transcribber"
+curl -fsSL -o "$HOME/.local/share/icons/hicolor/256x256/apps/transcribber.png" "$ICON_URL" || true
 
 echo "==> App menu entry + Meta+H shortcut"
 apps="$HOME/.local/share/applications"

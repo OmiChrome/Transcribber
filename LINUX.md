@@ -2,17 +2,13 @@
 
 Bare-bones Linux port for testing. Made for CachyOS + KDE Plasma (Wayland).
 
-## Install (one time)
+## Install (one time, nothing to compile)
 
 ```bash
-git clone -b claude/cool-ritchie-bve9m3 https://github.com/OmiChrome/Transcribber.git
+curl -fsSL https://raw.githubusercontent.com/OmiChrome/Transcribber/main/linux/setup.sh | bash
 ```
 
-```bash
-cd Transcribber && ./linux/setup.sh
-```
-
-The script asks for your sudo password once. It installs packages, builds the app (a few minutes), and sets **Meta+H** as the dictation key.
+It asks for your sudo password once, installs a few packages, downloads the ready-made app, and sets **Meta+H** as the dictation key. Run it again any time to update.
 
 ## Use
 
