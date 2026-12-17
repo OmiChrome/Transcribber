@@ -1,30 +1,28 @@
 # Try Transcribber on Linux (CachyOS / KDE)
 
-Bare-bones Linux port for testing. Made for CachyOS + KDE Plasma (Wayland).
+Bare-bones test build. Nothing is installed: the app keeps all its files in `transcribber-data/` next to the binary.
 
-## Install (one time, nothing to compile)
+## Run
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/OmiChrome/Transcribber/main/linux/setup.sh | bash
+mkdir transcribber-test; cd transcribber-test
+curl -fLo transcribber https://raw.githubusercontent.com/OmiChrome/Transcribber/main/linux/transcribber; chmod +x transcribber
+./transcribber
 ```
 
-It asks for your sudo password once, installs a few packages, downloads the ready-made app, and sets **Meta+H** as the dictation key. Run it again any time to update.
+Needs `webkit2gtk-4.1` (pacman). For typing: `ydotool` with `ydotoold` running.
 
 ## Use
 
-1. You need to be logged in to **Claude Code** (`claude`) or **Codex** (`codex`) on this machine. Transcribber uses that login.
-2. Start it: open **Transcribber** from the app menu (or run `~/.local/bin/transcribber`).
-3. Click **I understand, continue**, then pick Claude Code or Codex at the bottom.
-4. Click into any window (e.g. a terminal), press **Meta+H**, speak, press **Meta+H** again. The text gets typed.
+1. Be logged in to Claude Code (`claude`) or Codex (`codex`).
+2. Click **I understand, continue**, pick Claude Code or Codex.
+3. Click into a window, then from another terminal run `./transcribber --toggle` to start, speak, run it again to stop. Or bind that command to a key in KDE.
+4. `./transcribber --dry-run` tests without typing anything.
 
-## If something's off
+## Remove
 
-- **Meta+H does nothing:** System Settings → Keyboard → Shortcuts → search "Transcribber" → set a key. Or log out and back in once.
-- **Nothing gets typed:** log out and back in once (typing permission), then try again.
-- **Test without typing anything:** `~/.local/bin/transcribber --dry-run`
-- **See errors:** quit it from the tray, then run `~/.local/bin/transcribber` in a terminal.
+```bash
+cd ..; rm -rf transcribber-test
+```
 
-## Linux limits
-
-- Only plain English letters type reliably (ydotool limit).
-- The pill can't tell which window you're in. Don't switch windows while it types.
+`linux/setup.sh` is the optional full install (app menu, Meta+H, typing permission).
