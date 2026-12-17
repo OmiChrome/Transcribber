@@ -425,7 +425,8 @@ fn show_settings(app: &AppHandle) {
 }
 
 /// Under Wayland, run the windows through XWayland so the overlay can stay on top and be placed,
-/// and turn off WebKit's DMA-BUF renderer, which shows blank windows on some GPUs.
+/// and turn off WebKit's DMA-BUF renderer, which shows blank windows on some GPUs. Portable: every
+/// file the app, GTK or WebKit writes goes to `transcribber-data/` next to the executable.
 #[cfg(target_os = "linux")]
 fn linux_env() {
     for (key, value) in [
@@ -435,6 +436,22 @@ fn linux_env() {
         if std::env::var_os(key).is_none() {
             std::env::set_var(key, value);
         }
+    }
+    let Some(dir) = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join("transcribber-data")))
+    else {
+        return;
+    };
+    for (key, sub) in [
+        ("XDG_CONFIG_HOME", "config"),
+        ("XDG_DATA_HOME", "data"),
+        ("XDG_CACHE_HOME", "cache"),
+        ("XDG_STATE_HOME", "state"),
+    ] {
+        let path = dir.join(sub);
+        let _ = std::fs::create_dir_all(&path);
+        std::env::set_var(key, path);
     }
 }
 
