@@ -3,7 +3,7 @@
 # sets up typing. Nothing is compiled. Run:  curl -fsSL <raw url of this file> | bash
 set -euo pipefail
 REPO="https://github.com/OmiChrome/Transcribber"
-BIN_URL="$REPO/releases/download/linux-latest/transcribber"
+BIN_URL="$REPO/raw/main/linux/transcribber"
 ICON_URL="$REPO/raw/main/src-tauri/icons/icon.png"
 
 echo "==> Packages"
