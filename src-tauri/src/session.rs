@@ -13,7 +13,11 @@ use crate::audio::{self, Capture};
 use crate::clipboard;
 use crate::diff::{self, Edit};
 use crate::i18n;
-use crate::inject::{self, Keyboard, SendInputKeyboard, Stop, WindowId};
+#[cfg(windows)]
+use crate::inject::SendInputKeyboard;
+use crate::inject::{self, Keyboard, Stop, WindowId};
+#[cfg(not(windows))]
+use crate::inject_linux::SendInputKeyboard;
 use crate::overlay::{self, View};
 use crate::providers::{claude, codex, Event};
 use crate::recordings::{self, Recording};
@@ -654,7 +658,7 @@ async fn consume(
         deadline: Instant::now() + TARGET_GRACE,
         show_waiting: |out: &Output| show_waiting(&app, provider, out),
     };
-    let notice = end(&mut steps, &settings, clipboard::WindowsClipboard).await;
+    let notice = end(&mut steps, &settings, clipboard::SystemClipboard).await;
     let recording_saved = match saving {
         Some(saving) => saving.saved().await,
         None => true,
@@ -1265,13 +1269,11 @@ mod tests {
     }
     // Part B (2026-12-05): word-by-word live typing on the Claude route, corrected with Backspace.
 
+    use crate::inject::{INPUT, KEYEVENTF_UNICODE, VK_BACK, VK_RETURN};
     use crate::providers::claude;
     use crate::providers::claude::segments::{Segments, StreamId};
     use crate::providers::claude::streams::{
         self, StreamEvent, StreamEvents, StreamInput, Transport,
-    };
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-        INPUT, KEYEVENTF_UNICODE, VK_BACK, VK_RETURN,
     };
 
     const TARGET: WindowId = 7;

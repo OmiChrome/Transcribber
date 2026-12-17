@@ -31,7 +31,7 @@ pub struct CodexAuth {
 }
 
 fn home() -> Result<PathBuf, String> {
-    std::env::var_os("USERPROFILE")
+    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
         .map(PathBuf::from)
         .ok_or_else(|| text("auth.userFolderMissing"))
 }

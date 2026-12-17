@@ -2,6 +2,7 @@
 //! visible part of the notification area instead of behind the "^" arrow. A switch in the settings
 //! hides the icon.
 
+#[cfg_attr(not(windows), allow(unused_imports))]
 use std::path::Path;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::OnceLock;
@@ -9,12 +10,15 @@ use std::time::Duration;
 
 use tauri::image::Image;
 use tauri::{AppHandle, Manager};
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_ITEMS, ERROR_SUCCESS};
+#[cfg(windows)]
 use windows_sys::Win32::System::Registry::{
     RegCloseKey, RegEnumKeyExW, RegGetValueW, RegOpenKeyExW, RegSetValueExW, HKEY,
     HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE, REG_DWORD, RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
 };
 
+#[cfg(windows)]
 use crate::autostart::wide;
 use crate::i18n::text;
 use crate::session::Phase;
@@ -205,13 +209,17 @@ fn show(app: &AppHandle) {
 /// Where Windows keeps one entry per tray icon; `IsPromoted` 1 shows the icon next to the clock,
 /// 0 hides it behind the arrow, no value leaves it hidden
 /// (docs/research/2026-12-07-tray-icon-visibility.md).
+#[cfg_attr(not(windows), allow(dead_code))]
 const NOTIFY_ICON_SETTINGS: &str = r"Control Panel\NotifyIconSettings";
 /// Windows writes the entry of a new icon shortly after the icon first appears (662 ms measured),
 /// so the entries are read every half second for 10 s.
+#[cfg_attr(not(windows), allow(dead_code))]
 const ENTRY_TRIES: u32 = 20;
+#[cfg_attr(not(windows), allow(dead_code))]
 const ENTRY_EVERY: Duration = Duration::from_millis(500);
 
 /// One tray icon Windows remembers under HKCU\Control Panel\NotifyIconSettings.
+#[cfg_attr(not(windows), allow(dead_code))]
 struct Entry {
     key: String,
     executable: String,
@@ -219,12 +227,14 @@ struct Entry {
 }
 
 /// Paths are compared without case, as Windows does.
+#[cfg_attr(not(windows), allow(dead_code))]
 fn belongs_to(entry: &Entry, exe: &Path) -> bool {
     entry.executable.to_lowercase() == exe.to_string_lossy().to_lowercase()
 }
 
 /// The entries of this executable that Windows has not decided on yet. A 0 is the user's own
 /// choice in the Windows settings and stays.
+#[cfg_attr(not(windows), allow(dead_code))]
 fn to_promote<'a>(entries: &'a [Entry], exe: &Path) -> Vec<&'a str> {
     entries
         .iter()
@@ -233,6 +243,7 @@ fn to_promote<'a>(entries: &'a [Entry], exe: &Path) -> Vec<&'a str> {
         .collect()
 }
 
+#[cfg(windows)]
 /// At every start with the icon switched on, and when it is switched on again, asks Windows to
 /// show the icon next to the clock. Runs in the background for
 /// 10 s, because Windows writes the entry of a new icon only after the icon appears.
@@ -272,6 +283,7 @@ pub fn keep_visible() {
     });
 }
 
+#[cfg(windows)]
 /// Every entry with a readable executable path; entries whose `IsPromoted` cannot be read are left
 /// out, so nothing is written over a value that is there.
 fn read_entries() -> Result<Vec<Entry>, u32> {
@@ -326,6 +338,7 @@ fn read_entries() -> Result<Vec<Entry>, u32> {
     Ok(entries)
 }
 
+#[cfg(windows)]
 fn read_string(root: HKEY, subkey: &[u16], value: &str) -> Option<String> {
     let value = wide(value);
     let mut bytes = 0u32;
@@ -367,6 +380,7 @@ fn read_string(root: HKEY, subkey: &[u16], value: &str) -> Option<String> {
     Some(String::from_utf16_lossy(&buffer[..end]))
 }
 
+#[cfg(windows)]
 /// `Ok(None)` when the value does not exist.
 fn read_dword(root: HKEY, subkey: &[u16], value: &str) -> Result<Option<u32>, u32> {
     let value = wide(value);
@@ -391,6 +405,7 @@ fn read_dword(root: HKEY, subkey: &[u16], value: &str) -> Result<Option<u32>, u3
     }
 }
 
+#[cfg(windows)]
 /// Writes into the existing entry only, so an entry removed in the meantime is not created anew.
 fn promote(key: &str) -> Result<(), u32> {
     let path = wide(format!(r"{NOTIFY_ICON_SETTINGS}\{key}"));
@@ -429,6 +444,10 @@ fn promote(key: &str) -> Result<(), u32> {
         Err(status)
     }
 }
+
+/// Linux trays need no pinning.
+#[cfg(not(windows))]
+pub fn keep_visible() {}
 
 #[cfg(test)]
 mod tests {
