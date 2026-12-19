@@ -21,7 +21,7 @@ class LiveRejectTest {
     fun fakeLoginsAreRejectedCleanly() {
         assumeTrue(System.getenv("TRANSCRIBBER_LIVE") == "1")
         val claude = Collect()
-        val stream = ClaudeTranscription(ClaudeLogin("fake", Long.MAX_VALUE), "en", claude)
+        val stream = ClaudeTranscription(ClaudeLogin("fake", null, Long.MAX_VALUE), "en", claude)
         stream.audio(ShortArray(1600))
         assertTrue(claude.done.await(15, TimeUnit.SECONDS))
         assertTrue(claude.errors.toString(), claude.errors.single().contains("rejected"))
@@ -32,5 +32,13 @@ class LiveRejectTest {
         upload.finish()
         assertTrue(codex.done.await(30, TimeUnit.SECONDS))
         assertTrue(codex.errors.toString(), codex.errors.single().contains("rejected"))
+    }
+
+    @Test
+    fun codexDeviceCodeIsIssued() {
+        assumeTrue(System.getenv("TRANSCRIBBER_LIVE") == "1")
+        val code = Logins.startCodex().getOrThrow()
+        assertTrue(code.userCode.length >= 6)
+        assertTrue(code.intervalSec in 1..60)
     }
 }

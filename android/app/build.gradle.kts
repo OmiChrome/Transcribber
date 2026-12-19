@@ -11,8 +11,8 @@ android {
         applicationId = "local.transcribber"
         minSdk = 28
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
     }
 
     // A fixed test key in the repo, so every new APK installs over the old one.
