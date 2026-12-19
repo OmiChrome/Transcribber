@@ -5,25 +5,14 @@ A voice keyboard: tap the mic in any app, speak, tap again. Claude Code shows th
 ## Install
 
 1. On your phone, download [Transcribber.apk](https://github.com/OmiChrome/Transcribber/raw/main/android/Transcribber.apk) and open it. Allow "install unknown apps" if asked.
-2. Open **Transcribber** and do the 4 steps on screen: allow the microphone, turn on the keyboard, paste your login, then pick Claude Code or Codex.
+2. Open **Transcribber** and do the steps on screen: allow the microphone, turn on the keyboard, sign in, then pick Claude Code or Codex.
 
-## Getting your login onto the phone
+## Sign in (on the phone, no PC needed)
 
-On your PC, copy the login file to the clipboard:
+- **Claude:** tap **Sign in to Claude**, sign in in the browser, copy the code it shows, come back and tap **Finish Claude sign-in**.
+- **Codex:** tap **Sign in to Codex**. The app copies a short code and opens OpenAI's page; paste the code there, approve, and come back. If OpenAI says device sign-in is off, turn on device code sign-in for Codex in your ChatGPT security settings.
 
-```bash
-wl-copy < ~/.claude/.credentials.json
-```
-
-or, for Codex:
-
-```bash
-wl-copy < ~/.codex/auth.json
-```
-
-Then send the clipboard to your phone (KDE Connect does this), and tap **Paste login from clipboard** in the app.
-
-A Claude login expires after a few hours. When it does, run `claude` on your PC once, then paste it again.
+Logins renew themselves, so you sign in once. Pasting a login file from a PC (`~/.claude/.credentials.json` or `~/.codex/auth.json`) still works too.
 
 ## Use
 

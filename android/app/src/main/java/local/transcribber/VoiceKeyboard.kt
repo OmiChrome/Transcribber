@@ -106,19 +106,24 @@ class VoiceKeyboard : InputMethodService() {
             override fun error(message: String) = main.post { lastError = message }.let {}
             override fun done() = main.post { onDone() }.let {}
         }
-        val started: Transcription = when (route) {
-            Route.CLAUDE -> {
-                val login = Logins.claude(this)
-                    ?: return showIdle("No Claude login. Open the Transcribber app and paste it.")
-                if (!login.isFresh()) return showIdle("Claude login expired. Run claude on your PC, then paste it again.")
-                ClaudeTranscription(login, Prefs.language(this), listener)
+        busy = true
+        status.text = "Connecting…"
+        // Getting a login may renew it over the network, so it runs off the main thread.
+        Thread {
+            val started: Result<Transcription> = when (route) {
+                Route.CLAUDE -> Logins.freshClaude(this).map {
+                    ClaudeTranscription(it, Prefs.language(this), listener)
+                }
+                Route.CODEX -> Logins.freshCodex(this).map { CodexTranscription(it, listener) }
             }
-            Route.CODEX -> {
-                val login = Logins.codex(this)
-                    ?: return showIdle("No Codex login. Open the Transcribber app and paste it.")
-                CodexTranscription(login, listener)
+            main.post {
+                busy = false
+                started.fold({ begin(it) }, { showIdle(it.message) })
             }
-        }
+        }.start()
+    }
+
+    private fun begin(started: Transcription) {
         lastError = null
         val rec = Recorder(
             onChunk = { started.audio(it) },
